@@ -81,7 +81,7 @@ func seedCatalog() []CatalogApp {
 		{ID: "silo", Name: "Silo TV", Kind: "media", Repo: "Silo-Server/silo-android", PackageName: "org.siloserver.silo", AssetMatch: "tv", License: "AGPL-3.0", Enabled: true, DefaultInstall: true, Prerelease: true, Notes: "Native Android TV client for a self-hosted Silo media server; tracks the current public tester build because stable releases lag behind it."},
 		{ID: "electriceel", Name: "Electric Eel", Kind: "media", Repo: "cygnusx-1-org/electriceel", PackageName: "org.cygnusx1.electriceel.stable", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Ad-free YouTube client for Android TV, forked from SmartTube."},
 		{ID: "owntv", Name: "OwnTV", Kind: "iptv", Repo: "ahXN00/OwnTV", PackageName: "tv.own.owntv", License: "GPL-3.0", Enabled: true, Notes: "Native Android TV IPTV player with Xtream, M3U, Stalker, EPG, catch-up, ExoPlayer, and mpv."},
-		{ID: "opentv", Name: "OpenTV", Kind: "iptv", Repo: "opentvproject/opentv", License: "GPL-3.0", Enabled: true, Notes: "Free open-source IPTV player for TV, Fire TV, phones, and tablets."},
+		{ID: "opentv", Name: "OpenTV", Kind: "iptv", Repo: "opentvproject/opentv", PackageName: "app.opentv", License: "GPL-3.0", Enabled: true, Notes: "Free open-source IPTV player for TV, Fire TV, phones, and tablets."},
 		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", License: "GPL-3.0", Enabled: true, Notes: "Free TiviMate-style alternative; evaluate before making it a fleet default."},
 		{ID: "tellybox", Name: "Tellybox", Kind: "iptv", Repo: "Jonesyj83/tellybox", License: "Apache-2.0", Enabled: true, Notes: "Small FOSS Android TV IPTV player candidate with M3U/Xtream, XMLTV, recording, and multiview."},
 		{ID: "jellyfin", Name: "Jellyfin for Android TV", Kind: "media", Repo: "jellyfin/jellyfin-androidtv", PackageName: "org.jellyfin.androidtv", License: "GPL-2.0", Enabled: true, Notes: "Official open-source Jellyfin Android TV client."},
@@ -115,6 +115,9 @@ func mergeCatalogSeeds(in []CatalogApp) []CatalogApp {
 	out := make([]CatalogApp, 0, len(in)+len(seedCatalog()))
 	for _, app := range in {
 		app.ID = cleanID(app.ID)
+		if app.ID == "opentv" && app.PackageName == "org.cygnusx1.electriceel.stable" {
+			app.PackageName = "app.opentv"
+		}
 		if app.ID == "" || seen[app.ID] {
 			continue
 		}
