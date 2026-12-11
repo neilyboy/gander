@@ -14,7 +14,7 @@ func TestPlayerFacingChanmeshURLRejectsLoopback(t *testing.T) {
 	if _, err := playerFacingChanmeshURL("http://127.0.0.1:9393"); err == nil {
 		t.Fatal("expected loopback URL to be rejected")
 	}
-	if got, err := playerFacingChanmeshURL("http://192.168.1.176:9393/"); err != nil || got != "http://192.168.1.176:9393" {
+	if got, err := playerFacingChanmeshURL("http://192.0.2.10:9393/"); err != nil || got != "http://192.0.2.10:9393" {
 		t.Fatalf("unexpected LAN URL result %q %v", got, err)
 	}
 }

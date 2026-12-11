@@ -491,7 +491,7 @@ function IntegrationsPage({ state, notify }: { state: AppState; notify: (s: stri
     <section className="grid two">
       <div className="card">
         <h2>ChanMesh</h2>
-        <label>Server URL<input value={cm.url || ''} onChange={e => setCm({ ...cm, url: e.target.value })} placeholder="http://192.168.1.176:8080" /></label>
+        <label>Server URL<input value={cm.url || ''} onChange={e => setCm({ ...cm, url: e.target.value })} placeholder="http://chanmesh.lan:8080" /></label>
         <label>Admin username<input value={cm.username || ''} onChange={e => setCm({ ...cm, username: e.target.value })} /></label>
         <label>Admin password<input type="password" value={cm.password || ''} onChange={e => setCm({ ...cm, password: e.target.value })} placeholder="leave blank to keep saved password" /></label>
         <label>Shared device/login name<input value={cm.sharedDeviceName || ''} onChange={e => setCm({ ...cm, sharedDeviceName: e.target.value })} /></label>
