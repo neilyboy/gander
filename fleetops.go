@@ -42,7 +42,7 @@ func (a ADB) runBytes(timeout time.Duration, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-func (a ADB) runBytesLimited(timeout time.Duration, limit int64, args ...string) ([]byte, error) {
+func (a ADB) streamStdout(timeout time.Duration, w io.Writer, args ...string) (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	full := args
@@ -52,26 +52,17 @@ func (a ADB) runBytesLimited(timeout time.Duration, limit int64, args ...string)
 	cmd := exec.CommandContext(ctx, a.path, full...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return 0, err
 	}
-	var buf bytes.Buffer
-	n, copyErr := io.Copy(&buf, io.LimitReader(stdout, limit+1))
-	if n > limit {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("command output exceeded %d bytes", limit)
-	}
+	n, copyErr := io.Copy(w, stdout)
 	waitErr := cmd.Wait()
 	if copyErr != nil {
-		return nil, copyErr
+		return n, copyErr
 	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	return buf.Bytes(), nil
+	return n, waitErr
 }
 
 func shellFirst(a ADB, command string) string {

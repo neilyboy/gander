@@ -272,15 +272,15 @@ func installedPackageAPKHash(a ADB, pkg string) (string, error) {
 	if apkPath == "" {
 		return "", errors.New("package has no installed APK path")
 	}
-	raw, err := a.runBytesLimited(2*time.Minute, 128<<20, "exec-out", "cat", apkPath)
+	h := sha256.New()
+	n, err := a.streamStdout(2*time.Minute, h, "exec-out", "cat", apkPath)
 	if err != nil {
 		return "", err
 	}
-	if len(raw) == 0 {
+	if n == 0 {
 		return "", errors.New("installed APK read was empty")
 	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("%x", sum), nil
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func managedTumbleTVAPKHash(abi string) (string, error) {
