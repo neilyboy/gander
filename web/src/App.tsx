@@ -8,9 +8,14 @@ type BoxRecord = {
 type CatalogApp = {
   id: string; name: string; kind: string; repo?: string; directUrl?: string; packageName?: string; assetMatch?: string;
   license?: string; homepage?: string; notes?: string; enabled: boolean; defaultInstall?: boolean; dependsOn?: string[]; prerelease?: boolean;
+  replaceMismatch?: boolean; configProtocol?: string; configActivity?: string; setupAutomation?: string;
+};
+type ConfigAdapter = {
+  id: string; name: string; appId: string; enabled: boolean; extensions: string[]; searchDirs: string[];
+  captureDir?: string; remoteDir?: string; packageMatch?: string; importActivity?: string; automation?: string;
 };
 type CatalogStatus = CatalogApp & { version?: string; asset?: string; url?: string; error?: string };
-type AppState = { boxes: BoxRecord[]; catalog: CatalogApp[]; desiredApps?: string[]; chanmesh?: ChanMeshSettings };
+type AppState = { boxes: BoxRecord[]; catalog: CatalogApp[]; desiredApps?: string[]; chanmesh?: ChanMeshSettings; configAdapters?: ConfigAdapter[] };
 type ChanMeshSettings = { url?: string; username?: string; password?: string; sharedDeviceName?: string; autoSync?: boolean };
 type FleetDetails = {
   ip: string; name?: string; online: boolean; error?: string; model?: string; maker?: string; android?: string; foreground?: string;
@@ -132,7 +137,7 @@ export default function App() {
       {tab === 'provision' && <ProvisionPage state={state} selected={selected} setSelected={setSelected} runOp={runOp} />}
       {tab === 'catalog' && <CatalogPage state={state} selected={selected} runOp={runOp} loadState={loadState} notify={notify} />}
       {tab === 'configs' && <ConfigsPage state={state} selected={selected} runOp={runOp} notify={notify} />}
-      {tab === 'integrations' && <IntegrationsPage state={state} notify={notify} />}
+      {tab === 'integrations' && <IntegrationsPage state={state} loadState={loadState} notify={notify} />}
       {tab === 'operations' && <OperationsPage operations={operations} />}
       {selectedBox && tab !== 'operations' && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
     </main>
@@ -440,6 +445,10 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
         <label>Notes<textarea value={editing.notes || ''} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={editing.enabled} onChange={e => setEditing({ ...editing, enabled: e.target.checked })} /> Enabled</label>
         <label className="check"><input type="checkbox" checked={!!editing.prerelease} onChange={e => setEditing({ ...editing, prerelease: e.target.checked })} /> Track newest prerelease</label>
+        <label className="check"><input type="checkbox" checked={!!editing.replaceMismatch} onChange={e => setEditing({ ...editing, replaceMismatch: e.target.checked })} /> Allow desired-state repair to replace a same-version install when its APK differs</label>
+        <label>Launcher automation<select value={editing.setupAutomation || ''} onChange={e => setEditing({ ...editing, setupAutomation: e.target.value })}><option value="">None</option><option value="qlauncher">QLauncher safe setup/home override</option></select></label>
+        <label>Player config integration<select value={editing.configProtocol || ''} onChange={e => setEditing({ ...editing, configProtocol: e.target.value })}><option value="">None</option><option value="tumbletv-config">TumbleTV-compatible config intent</option></select></label>
+        {!!editing.configProtocol && <label>Config activity<input required value={editing.configActivity || ''} onChange={e => setEditing({ ...editing, configActivity: e.target.value })} placeholder="tv.vanilla.live/.MainActivity" /></label>}
         <div className="buttonrow"><button className="primary">Save</button><button type="button" className="ghost" onClick={() => setEditing({ id: '', name: '', kind: 'utility', repo: '', enabled: true })}>Clear</button></div>
       </form>
       <div className="card">
@@ -476,7 +485,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
     <section className="grid two">
       <div className="card">
         <h2>Library actions</h2>
-        <div className="buttonrow"><button disabled={!selected} onClick={() => runOp('/api/configs/pull', { box: selected })}>Pull supported exports from selected box</button><button disabled={!selected} onClick={() => runOp('/api/configs/qlauncher/capture', { box: selected })}>Capture QLauncher layout</button></div>
+        <div className="buttonrow"><button disabled={!selected} onClick={() => runOp('/api/configs/pull', { box: selected })}>Pull supported exports from selected box</button>{(state.configAdapters || []).some(a => a.enabled && a.automation === 'qlauncher') && <button disabled={!selected} onClick={() => runOp('/api/configs/qlauncher/capture', { box: selected })}>Capture QLauncher layout</button>}</div>
         <hr />
         <label>App/folder<select value={app} onChange={e => setApp(e.target.value)}><option value="misc">misc</option>{state.catalog.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         <label>Upload config/input file<input key={fileKey} type="file" onChange={e => setFile(e.target.files?.[0] || null)} /></label>
@@ -484,7 +493,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
       </div>
       <div className="card">
         <h2>How restore works</h2>
-        <p className="muted">QLauncher has a proven automated encrypted export/import path. Other apps are staged into <code>/sdcard/Download/Gander</code> until their documented import, deep-link, backup, or cloud mechanism is implemented. Gander will not pretend unknown apps can be configured silently.</p>
+        <p className="muted">QLauncher has a proven automated encrypted export/import path. Other apps use the explicit adapters configured on the Integrations page; without a documented import activity they are only staged for the app's own restore flow. Gander will not pretend unknown apps can be configured silently.</p>
       </div>
     </section>
     <section className="card">
@@ -501,8 +510,9 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
   </>;
 }
 
-function IntegrationsPage({ state, notify }: { state: AppState; notify: (s: string) => void }) {
+function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadState: () => Promise<void>; notify: (s: string) => void }) {
   const [cm, setCm] = useState<ChanMeshSettings>({ sharedDeviceName: 'gander-shared' });
+  const [adapter, setAdapter] = useState<ConfigAdapter | null>(null);
   useEffect(() => { api<ChanMeshSettings>('/api/settings/chanmesh').then(setCm).catch(() => { }); }, []);
   async function save() {
     try { await api('/api/settings/chanmesh', cm); notify('ChanMesh settings saved'); } catch (e) { notify((e as Error).message); }
@@ -513,6 +523,25 @@ function IntegrationsPage({ state, notify }: { state: AppState; notify: (s: stri
   async function saveBoxUser(box: BoxRecord, chanmeshUser: string) {
     try { await api('/api/boxes/update', { ...box, chanmeshUser }); notify(`ChanMesh login saved for ${box.name || box.id}`); } catch (e) { notify((e as Error).message); }
   }
+  function lines(value: string) { return value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
+  function newAdapter() {
+    setAdapter({ id: '', name: '', appId: 'misc', enabled: true, extensions: [], searchDirs: ['/sdcard/Download'], remoteDir: '/sdcard/Download/Gander' });
+  }
+  async function saveAdapter(e: FormEvent) {
+    e.preventDefault();
+    if (!adapter) return;
+    try {
+      await api('/api/config-adapters/save', adapter);
+      await loadState();
+      setAdapter(null);
+      notify('Config adapter saved');
+    } catch (err) { notify((err as Error).message); }
+  }
+  async function deleteAdapter(id: string) {
+    if (!confirm('Delete this config adapter? Files already in the library stay there.')) return;
+    try { await api('/api/config-adapters/delete', { id }); await loadState(); notify('Config adapter deleted'); } catch (e) { notify((e as Error).message); }
+  }
+  const adapters = state.configAdapters || [];
   return <>
     <section className="hero compact"><div><h1>Integrations</h1><p>Optional services remain optional. Gander is useful without ChanMesh or any particular IPTV player.</p></div></section>
     <section className="grid two">
@@ -531,9 +560,45 @@ function IntegrationsPage({ state, notify }: { state: AppState; notify: (s: stri
         {state.boxes.map(box => <label key={box.id}>{box.name || box.id}<input defaultValue={box.chanmeshUser || ''} placeholder={cm.sharedDeviceName || 'gander-shared'} onBlur={e => saveBoxUser(box, e.target.value.trim())} /></label>)}
         {!state.boxes.length && <p className="muted">No boxes enrolled yet.</p>}
         <h2>Design boundary</h2>
-        <p className="muted">ChanMesh remains the channel/catalog brain. Gander obtains player credentials and injects playlist/Xtream details into supported IPTV apps. It does not duplicate channel categorization or EPG curation.</p>
+        <p className="muted">ChanMesh remains the channel/catalog brain. Player configuration happens only for catalog entries you explicitly mark with the TumbleTV-compatible config integration. Credentials are sent only after the installed APK exactly matches the catalog build.</p>
       </div>
     </section>
+    <section className="card">
+      <div className="cardhead"><div><h2>Config file adapters</h2><p className="muted">These explicit adapters decide which exports are captured, where they are staged, and whether a direct import screen is opened.</p></div><button onClick={newAdapter}>Add adapter</button></div>
+      <div className="table filetable">
+        <div className="tr head"><span>Adapter</span><span>App/folder</span><span>Extensions</span><span>Import</span><span /></div>
+        {adapters.map(item => <div className="tr" key={item.id}>
+          <span><b>{item.name}</b><small>{item.enabled ? 'enabled' : 'disabled'}</small></span>
+          <span>{item.appId}</span><span><small>{item.extensions.join(' ')}</small></span>
+          <span><small>{item.importActivity || 'stage only'}</small></span>
+          <span className="rowactions"><button onClick={() => setAdapter({ ...item, extensions: [...item.extensions], searchDirs: [...item.searchDirs] })}>Edit</button><button className="danger ghost" onClick={() => deleteAdapter(item.id)}>Delete</button></span>
+        </div>)}
+        {!adapters.length && <p className="muted">No adapters configured; automatic config capture is disabled. Manual library uploads remain available.</p>}
+      </div>
+    </section>
+    {adapter && <section className="card">
+      <form onSubmit={saveAdapter}>
+        <h2>{adapter.id ? 'Edit config adapter' : 'Add config adapter'}</h2>
+        <div className="grid two">
+          <div>
+            <label>Name<input required value={adapter.name} onChange={e => setAdapter({ ...adapter, name: e.target.value })} /></label>
+            <label>Adapter ID<input value={adapter.id} disabled={!!adapter.id} onChange={e => setAdapter({ ...adapter, id: e.target.value })} placeholder="derived from name when blank" /></label>
+            <label>Library app/folder ID<input required value={adapter.appId} onChange={e => setAdapter({ ...adapter, appId: e.target.value })} placeholder="qlauncher, owntv, misc…" /></label>
+            <label>Extensions<input required value={adapter.extensions.join(', ')} onChange={e => setAdapter({ ...adapter, extensions: lines(e.target.value) })} placeholder=".qlbackup, .qltheme" /></label>
+            <label className="check"><input type="checkbox" checked={adapter.enabled} onChange={e => setAdapter({ ...adapter, enabled: e.target.checked })} /> Enabled</label>
+          </div>
+          <div>
+            <label>Search directories<textarea value={adapter.searchDirs.join('\n')} onChange={e => setAdapter({ ...adapter, searchDirs: lines(e.target.value) })} /></label>
+            <label>Automation capture directory<input value={adapter.captureDir || ''} onChange={e => setAdapter({ ...adapter, captureDir: e.target.value })} placeholder="/sdcard/Documents/QLauncher" /></label>
+            <label>Push/staging directory<input value={adapter.remoteDir || ''} onChange={e => setAdapter({ ...adapter, remoteDir: e.target.value })} placeholder="/sdcard/Download/Gander" /></label>
+            <label>Package match<input value={adapter.packageMatch || ''} onChange={e => setAdapter({ ...adapter, packageMatch: e.target.value })} placeholder="required for direct import" /></label>
+            <label>Import activity<input value={adapter.importActivity || ''} onChange={e => setAdapter({ ...adapter, importActivity: e.target.value })} placeholder=".settings.backup.ImportActivity" /></label>
+            <label>Automation<select value={adapter.automation || ''} onChange={e => setAdapter({ ...adapter, automation: e.target.value })}><option value="">None</option><option value="qlauncher">QLauncher password import</option></select></label>
+          </div>
+        </div>
+        <div className="buttonrow"><button className="primary">Save adapter</button><button type="button" className="ghost" onClick={() => setAdapter(null)}>Cancel</button></div>
+      </form>
+    </section>}
   </>;
 }
 

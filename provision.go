@@ -296,9 +296,15 @@ func provision(o ProvisionOpts, log logger) error {
 			problems = append(problems, err.Error())
 			log("  ! continuing the rest of provisioning despite app-install errors")
 		}
-		if installed["qlauncher"] != "" && !o.DryRun {
-			if err := prepareQLauncher(a, installed["qlauncher"], do, log); err != nil {
-				log("  ! QLauncher first-run preparation did not finish: %v", err)
+		if !o.DryRun {
+			for id, pkg := range installed {
+				app, ok := catalogAppByID(id)
+				if !ok || app.SetupAutomation != "qlauncher" || pkg == "" {
+					continue
+				}
+				if err := prepareQLauncher(a, pkg, do, log); err != nil {
+					log("  ! %s first-run preparation did not finish: %v", app.Name, err)
+				}
 			}
 		}
 		if !o.DryRun {
@@ -312,8 +318,10 @@ func provision(o ProvisionOpts, log logger) error {
 				log("  [dry run] make %s the home screen", o.SetLauncher)
 			} else {
 				pkg := installed[o.SetLauncher]
-				if pkg == "" {
-					if app, ok := catalogAppByID(o.SetLauncher); ok {
+				setupAutomation := ""
+				if app, ok := catalogAppByID(o.SetLauncher); ok {
+					setupAutomation = app.SetupAutomation
+					if pkg == "" {
 						pkg = app.PackageName
 					}
 				}
@@ -327,7 +335,7 @@ func provision(o ProvisionOpts, log logger) error {
 					log("  ! not activating %s because package %s is not installed", o.SetLauncher, pkg)
 				} else {
 					log("==> Making %s the home screen", o.SetLauncher)
-					if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
+					if err := forceHome(a, pkg, do, o.AllowWiFiReset, setupAutomation, log); err != nil {
 						problems = append(problems, err.Error())
 						log("  ! launcher activation failed: %v", err)
 					}

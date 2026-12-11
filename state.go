@@ -30,20 +30,38 @@ type BoxRecord struct {
 }
 
 type CatalogApp struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Kind            string   `json:"kind"`
+	Repo            string   `json:"repo,omitempty"`
+	DirectURL       string   `json:"directUrl,omitempty"`
+	PackageName     string   `json:"packageName,omitempty"`
+	AssetMatch      string   `json:"assetMatch,omitempty"`
+	License         string   `json:"license,omitempty"`
+	Homepage        string   `json:"homepage,omitempty"`
+	Notes           string   `json:"notes,omitempty"`
+	Enabled         bool     `json:"enabled"`
+	DefaultInstall  bool     `json:"defaultInstall,omitempty"`
+	DependsOn       []string `json:"dependsOn,omitempty"`
+	Prerelease      bool     `json:"prerelease,omitempty"`
+	ReplaceMismatch bool     `json:"replaceMismatch,omitempty"`
+	ConfigProtocol  string   `json:"configProtocol,omitempty"`
+	ConfigActivity  string   `json:"configActivity,omitempty"`
+	SetupAutomation string   `json:"setupAutomation,omitempty"`
+}
+
+type ConfigAdapter struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
-	Kind           string   `json:"kind"`
-	Repo           string   `json:"repo,omitempty"`
-	DirectURL      string   `json:"directUrl,omitempty"`
-	PackageName    string   `json:"packageName,omitempty"`
-	AssetMatch     string   `json:"assetMatch,omitempty"`
-	License        string   `json:"license,omitempty"`
-	Homepage       string   `json:"homepage,omitempty"`
-	Notes          string   `json:"notes,omitempty"`
+	AppID          string   `json:"appId"`
 	Enabled        bool     `json:"enabled"`
-	DefaultInstall bool     `json:"defaultInstall,omitempty"`
-	DependsOn      []string `json:"dependsOn,omitempty"`
-	Prerelease     bool     `json:"prerelease,omitempty"`
+	Extensions     []string `json:"extensions"`
+	SearchDirs     []string `json:"searchDirs"`
+	CaptureDir     string   `json:"captureDir,omitempty"`
+	RemoteDir      string   `json:"remoteDir,omitempty"`
+	PackageMatch   string   `json:"packageMatch,omitempty"`
+	ImportActivity string   `json:"importActivity,omitempty"`
+	Automation     string   `json:"automation,omitempty"`
 }
 
 type ChanMeshSettings struct {
@@ -67,17 +85,18 @@ type AppState struct {
 	DesiredApps       []string                    `json:"desiredApps,omitempty"`
 	ChanMesh          ChanMeshSettings            `json:"chanmesh,omitempty"`
 	DeviceCredentials map[string]DeviceCredential `json:"deviceCredentials,omitempty"`
+	ConfigAdapters    []ConfigAdapter             `json:"configAdapters,omitempty"`
 	UpdatedAt         int64                       `json:"updatedAt,omitempty"`
 	StateVersion      int                         `json:"stateVersion"`
 }
 
 func seedCatalog() []CatalogApp {
 	return []CatalogApp{
-		{ID: "qlauncher", Name: "QLauncher", Kind: "launcher", Repo: "cygnusx-1-org/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, Notes: "Validated safe Home override path; accessibility service avoids disabling stock setup/Home packages."},
+		{ID: "qlauncher", Name: "QLauncher", Kind: "launcher", Repo: "cygnusx-1-org/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, SetupAutomation: "qlauncher", Notes: "Validated safe Home override path; accessibility service avoids disabling stock setup/Home packages."},
 		{ID: "ltvlauncher", Name: "LTvLauncher", Kind: "launcher", Repo: "leanbitlab-org/LtvLauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "Minimal privacy-focused FLauncher fork with architecture-specific and universal APKs."},
 		{ID: "arclauncher", Name: "Arc Launcher", Kind: "launcher", Repo: "meddouribadis/arclauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "LTvLauncher fork with a modern grid, video/slideshow wallpapers, and OLED screensaver care."},
 		{ID: "lounge", Name: "Lounge", Kind: "launcher", Repo: "Gingerbreadfork/lounge", License: "MIT", Enabled: true, Notes: "Newer FOSS Android TV home screen focused on continue-watching, plugins, and local control."},
-		{ID: "tumbletv", Name: "TumbleTV", Kind: "iptv", Repo: "neilyboy/tumbletv", PackageName: "tv.vanilla.live", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Your own player; signed public releases are published by GitHub automation."},
+		{ID: "tumbletv", Name: "TumbleTV", Kind: "iptv", Repo: "neilyboy/tumbletv", PackageName: "tv.vanilla.live", License: "MIT", Enabled: true, DefaultInstall: true, ReplaceMismatch: true, ConfigProtocol: "tumbletv-config", ConfigActivity: "tv.vanilla.live/.MainActivity", Notes: "Your own player; signed public releases are published by GitHub automation."},
 		{ID: "silo", Name: "Silo TV", Kind: "media", Repo: "Silo-Server/silo-android", PackageName: "org.siloserver.silo", AssetMatch: "tv", License: "AGPL-3.0", Enabled: true, DefaultInstall: true, Prerelease: true, Notes: "Native Android TV client for a self-hosted Silo media server; tracks the current public tester build because stable releases lag behind it."},
 		{ID: "electriceel", Name: "Electric Eel", Kind: "media", Repo: "cygnusx-1-org/electriceel", PackageName: "org.cygnusx1.electriceel.stable", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Ad-free YouTube client for Android TV, forked from SmartTube."},
 		{ID: "owntv", Name: "OwnTV", Kind: "iptv", Repo: "ahXN00/OwnTV", PackageName: "tv.own.owntv", License: "GPL-3.0", Enabled: true, Notes: "Native Android TV IPTV player with Xtream, M3U, Stalker, EPG, catch-up, ExoPlayer, and mpv."},
@@ -89,8 +108,19 @@ func seedCatalog() []CatalogApp {
 	}
 }
 
+func defaultConfigAdapters() []ConfigAdapter {
+	broad := []string{"/sdcard/Documents", "/sdcard/Download", "/sdcard/Download/Gander"}
+	qlauncherDirs := []string{"/sdcard/Documents", "/sdcard/Download", "/sdcard/Download/Gander", "/sdcard/Documents/QLauncher", "/sdcard/Download/QLauncher"}
+	return []ConfigAdapter{
+		{ID: "qlauncher", Name: "QLauncher backup import", AppID: "qlauncher", Enabled: true, Extensions: []string{".qlbackup", ".qltheme"}, SearchDirs: qlauncherDirs, CaptureDir: "/sdcard/Documents/QLauncher", RemoteDir: "/sdcard/Documents/QLauncher", PackageMatch: "qlauncher", ImportActivity: ".settings.backup.ImportActivity", Automation: "qlauncher"},
+		{ID: "owntv", Name: "OwnTV backup files", AppID: "owntv", Enabled: true, Extensions: []string{".own"}, SearchDirs: broad, RemoteDir: "/sdcard/Download/Gander"},
+		{ID: "nuvio", Name: "Nuvio backup files", AppID: "nuvio", Enabled: true, Extensions: []string{".nptv"}, SearchDirs: broad, RemoteDir: "/sdcard/Download/Gander"},
+		{ID: "misc", Name: "Generic config files", AppID: "misc", Enabled: true, Extensions: []string{".plbackup", ".pltheme", ".json", ".zip", ".backup", ".bak", ".xml", ".ini", ".cfg"}, SearchDirs: broad, RemoteDir: "/sdcard/Download/Gander"},
+	}
+}
+
 func defaultState() AppState {
-	return AppState{Boxes: []BoxRecord{}, Catalog: seedCatalog(), StateVersion: 1}
+	return AppState{Boxes: []BoxRecord{}, Catalog: seedCatalog(), ConfigAdapters: defaultConfigAdapters(), StateVersion: 1}
 }
 
 var stateMu sync.Mutex
@@ -137,12 +167,25 @@ func normalizeState(s AppState) AppState {
 		s.Boxes = []BoxRecord{}
 	}
 	s.Catalog = mergeCatalogSeeds(s.Catalog)
+	if s.StateVersion < 2 {
+		for i, app := range s.Catalog {
+			if app.ID == "tumbletv" && app.ConfigProtocol == "" && app.ConfigActivity == "" {
+				s.Catalog[i].ReplaceMismatch = true
+				s.Catalog[i].ConfigProtocol = "tumbletv-config"
+				s.Catalog[i].ConfigActivity = "tv.vanilla.live/.MainActivity"
+			}
+			if app.ID == "qlauncher" && app.SetupAutomation == "" {
+				s.Catalog[i].SetupAutomation = "qlauncher"
+			}
+		}
+	}
+	if s.ConfigAdapters == nil {
+		s.ConfigAdapters = defaultConfigAdapters()
+	}
 	if s.ChanMesh.SharedDeviceName == "" {
 		s.ChanMesh.SharedDeviceName = "gander-shared"
 	}
-	if s.StateVersion == 0 {
-		s.StateVersion = 1
-	}
+	s.StateVersion = 2
 	return s
 }
 
@@ -153,7 +196,7 @@ func loadState() AppState {
 }
 
 func loadStateLocked() AppState {
-	s := defaultState()
+	s := AppState{}
 	if b, err := os.ReadFile(statePath()); err == nil {
 		_ = json.Unmarshal(b, &s)
 	}

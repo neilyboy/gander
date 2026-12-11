@@ -74,7 +74,7 @@ func enableQLauncherAccessibility(a ADB, pkg string, do func(string, ...string) 
 // override, which avoids disabling stock setup/Home packages and avoids the Wi-Fi
 // ownership loss seen on some Google TV boxes. The reversible stock-Home fallback
 // is only used after explicit consent.
-func forceHome(a ADB, pkg string, do func(string, ...string) error, allowWiFiReset bool, log logger) error {
+func forceHome(a ADB, pkg string, do func(string, ...string) error, allowWiFiReset bool, setupAutomation string, log logger) error {
 	comp := homeComponent(a, pkg)
 	if comp == "" {
 		return fmt.Errorf("%s does not advertise an Android TV HOME activity", pkg)
@@ -93,7 +93,7 @@ func forceHome(a ADB, pkg string, do func(string, ...string) error, allowWiFiRes
 		return nil
 	}
 
-	if pkg == "org.cygnusx1.qlauncher" {
+	if setupAutomation == "qlauncher" {
 		log("  package resolution still prefers stock Home; trying QLauncher's accessibility override first")
 		if err := enableQLauncherAccessibility(a, pkg, do); err == nil {
 			verified := false

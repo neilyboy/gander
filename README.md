@@ -26,8 +26,8 @@ The name is intentional: take a gander at every box without walking into the oth
   - dependency expansion;
   - manual desired-state enforcement.
 - Seeded open-source launcher/player candidates including QLauncher, LTvLauncher, Arc Launcher, Lounge, TumbleTV, OwnTV, OpenTV, Tiviate, Tellybox, Jellyfin, and TV File Picker.
-- Config artifact library with upload/download/delete, pull from common box export folders, generic staging to `/sdcard/Download/Gander`, and a proven automated QLauncher encrypted export/import path.
-- Optional ChanMesh integration that can create or rotate device credentials, validate them, and inject the Xtream source into supported IPTV players during provisioning or desired-state repair.
+- Config artifact library with upload/download/delete, explicit user-editable capture/staging/import adapters, generic staging to `/sdcard/Download/Gander`, and a proven automated QLauncher encrypted export/import path.
+- Optional ChanMesh integration that can create or rotate device credentials, validate them, and inject the Xtream source only into catalog players explicitly configured with a supported config protocol.
 - Operation log center for long-running provisioning, installation, remote-control, and config jobs.
 - Embedded React UI served by one Go binary.
 
@@ -91,7 +91,7 @@ Open `http://<server>:8780/` from the LAN and create the console password. Runti
 
 Gander uses `pm uninstall -k --user 0` for protected system packages where possible, leaving the system image intact and allowing restoration through `cmd package install-existing --user 0`. It writes a package-list backup before provisioning.
 
-The stock launcher, Settings, and setup recovery packages are deliberately protected. QLauncher is handled through its accessibility-service Home override first, because disabling Google setup/Home packages can delete a setup-package-owned Wi-Fi network on some Google TV boxes. The riskier fallback requires explicit consent in the UI.
+The stock launcher, Settings, and setup recovery packages are deliberately protected. The seeded QLauncher catalog entry uses its accessibility-service Home override first, because disabling Google setup/Home packages can delete a setup-package-owned Wi-Fi network on some Google TV boxes. That automation is visible and editable on the catalog entry; the riskier stock-Home fallback requires explicit consent in the UI.
 
 ## App catalog notes
 
@@ -103,7 +103,9 @@ GitHub's unauthenticated API rate limit is low. Set `GITHUB_TOKEN` on the server
 
 ChanMesh can remain the IPTV catalog/playlist brain. Gander's role is narrower: create or reuse a managed device credential, validate it through the player API, and push the resulting Xtream server URL/username/password into supported IPTV players. Box-facing URLs must be LAN or otherwise box-reachable addresses; localhost is rejected because the box would interpret it as itself.
 
-By default boxes share `gander-shared`, matching a single-household trust model. The Integrations page can assign a box-specific username when a ChanMesh device needs its own category, adult-content, playback, or revocation policy. Managed player passwords are encrypted in Gander's state file using the same authenticated-encryption pattern as the ChanMesh admin password. TumbleTV is the first proven adapter; adapters for other players should only be added for documented or empirically proven interfaces.
+Player injection is explicit and catalog-driven. The seeded TumbleTV entry uses the `tumbletv-config` protocol and the `tv.vanilla.live/.MainActivity` component; turning that protocol off on the catalog entry disables injection without removing either app. When injection runs, Gander first verifies that the installed APK hash exactly matches the catalog-managed build so credentials are not sent to an unexpected binary. Additional players should only use a config protocol after that interface is documented or empirically proven.
+
+By default boxes share `gander-shared`, matching a single-household trust model. The Integrations page can assign a box-specific username when a ChanMesh device needs its own category, adult-content, playback, or revocation policy. Managed player passwords are encrypted in Gander's state file using the same authenticated-encryption pattern as the ChanMesh admin password.
 
 ## Development
 
@@ -128,8 +130,8 @@ During frontend development, run Vite with `npm run dev`; it proxies `/api` to `
 - `home.go` — launcher activation and safe QLauncher Home override logic
 - `fleetops.go` — fleet scans, screenshots, remote input, desired state
 - `catalog.go` — release discovery, asset selection, APK cache/install
-- `chanmesh.go` — managed ChanMesh device credentials and TumbleTV configuration injection
-- `configs.go` — config artifact library and staging/import workflows
+- `chanmesh.go` — managed ChanMesh device credentials and catalog-driven player configuration injection
+- `configs.go` — config artifact library and adapter-driven capture/staging/import workflows
 - `qlauncher_auto.go` — validated QLauncher UI automation
 - `auth.go` — first-run password, signed sessions, throttling
 - `state.go` — small embedded JSON state store and seeded public catalog
@@ -140,7 +142,7 @@ During frontend development, run Vite with `npm run dev`; it proxies `/api` to `
 - SQLite or another embedded relational store with migrations.
 - Golden-box configuration templates and one-pass replacement-box restore.
 - Rollout rings and scheduled desired-state repair.
-- Player-specific documented credential/config adapters beyond TumbleTV.
+- Additional documented player credential/config protocols beyond the initial TumbleTV-compatible adapter.
 - Live video streaming where ADB/device support permits it.
 - Signed release binaries and image publishing.
 

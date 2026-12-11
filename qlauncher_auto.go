@@ -334,16 +334,23 @@ func prepareQLauncher(a ADB, pkg string, do func(string, ...string) error, log l
 }
 
 func qlauncherCapture(ip string, log logger) error {
+	adapter, ok := configAdapterForAutomation("qlauncher")
+	if !ok {
+		return fmt.Errorf("no enabled config adapter uses QLauncher automation")
+	}
+	if adapter.PackageMatch == "" || adapter.CaptureDir == "" {
+		return fmt.Errorf("QLauncher config adapter requires a package match and capture directory")
+	}
 	a, err := connect(ip, func(m string) { log("  %s", m) })
 	if err != nil {
 		return err
 	}
-	pkg := packageContaining(a, "qlauncher")
+	pkg := packageContaining(a, adapter.PackageMatch)
 	if pkg == "" {
-		return fmt.Errorf("QLauncher is not installed")
+		return fmt.Errorf("%s is not installed", adapter.Name)
 	}
 	_, _ = a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow")
-	remoteDir := "/sdcard/Documents/QLauncher"
+	remoteDir := adapter.CaptureDir
 	_, _ = a.sh("mkdir", "-p", remoteDir)
 	before := map[string]bool{}
 	for _, f := range adbLs(a, remoteDir) {
@@ -382,7 +389,7 @@ func qlauncherCapture(ip string, log logger) error {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, f := range adbLs(a, remoteDir) {
-			if !before[f] && strings.HasSuffix(f, ".qlbackup") {
+			if n, matched := adapterHasExtension(adapter, strings.ToLower(f)); !before[f] && matched && n > 0 {
 				created = f
 				break
 			}
@@ -393,12 +400,12 @@ func qlauncherCapture(ip string, log logger) error {
 		time.Sleep(700 * time.Millisecond)
 	}
 	if created == "" {
-		return fmt.Errorf("QLauncher did not produce a new .qlbackup")
+		return fmt.Errorf("QLauncher did not produce a new supported export file")
 	}
-	if err := os.MkdirAll(configsDir("qlauncher"), 0o700); err != nil {
+	if err := os.MkdirAll(configsDir(adapter.AppID), 0o700); err != nil {
 		return err
 	}
-	local := filepath.Join(configsDir("qlauncher"), cleanArtifactName(created))
+	local := filepath.Join(configsDir(adapter.AppID), cleanArtifactName(created))
 	remote := remoteDir + "/" + created
 	if out, err := a.run(5*time.Minute, "pull", remote, local); err != nil {
 		return fmt.Errorf("pulling export: %v %s", err, strings.TrimSpace(out))

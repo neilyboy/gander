@@ -331,6 +331,24 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, errors.New("GitHub repository or direct APK URL required"))
 			return
 		}
+		app.ConfigProtocol = strings.TrimSpace(app.ConfigProtocol)
+		app.ConfigActivity = strings.TrimSpace(app.ConfigActivity)
+		if app.ConfigProtocol != "" && app.ConfigProtocol != "tumbletv-config" {
+			writeErr(w, errors.New("unsupported config protocol"))
+			return
+		}
+		if app.ConfigProtocol == "" {
+			app.ConfigActivity = ""
+		}
+		if app.ConfigProtocol != "" && !strings.Contains(app.ConfigActivity, "/") {
+			writeErr(w, errors.New("config protocol requires a full Android component such as package/.MainActivity"))
+			return
+		}
+		app.SetupAutomation = strings.TrimSpace(app.SetupAutomation)
+		if app.SetupAutomation != "" && app.SetupAutomation != "qlauncher" {
+			writeErr(w, errors.New("unsupported setup automation"))
+			return
+		}
 		err := mutateState(func(s *AppState) error {
 			for i := range s.Catalog {
 				if s.Catalog[i].ID == app.ID {
@@ -369,6 +387,71 @@ func registerAPI(mux *http.ServeMux) {
 				}
 			}
 			s.Catalog = out
+			return nil
+		})
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("GET /api/config-adapters", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, loadState().ConfigAdapters) })
+	mux.HandleFunc("POST /api/config-adapters/save", func(w http.ResponseWriter, r *http.Request) {
+		var adapter ConfigAdapter
+		if err := decodeBody(r, &adapter); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := validateConfigAdapter(&adapter); err != nil {
+			writeErr(w, err)
+			return
+		}
+		err := mutateState(func(s *AppState) error {
+			editIndex := -1
+			for i := range s.ConfigAdapters {
+				if s.ConfigAdapters[i].ID == adapter.ID {
+					editIndex = i
+					continue
+				}
+				if s.ConfigAdapters[i].AppID == adapter.AppID {
+					return fmt.Errorf("app/folder %q already has adapter %q; edit that adapter and add the extension there", adapter.AppID, s.ConfigAdapters[i].ID)
+				}
+				if adapter.Enabled && s.ConfigAdapters[i].Enabled {
+					for _, ext := range adapter.Extensions {
+						for _, other := range s.ConfigAdapters[i].Extensions {
+							if ext == other {
+								return fmt.Errorf("extension %s is already claimed by adapter %q", ext, s.ConfigAdapters[i].ID)
+							}
+						}
+					}
+				}
+			}
+			if editIndex >= 0 {
+				s.ConfigAdapters[editIndex] = adapter
+			} else {
+				s.ConfigAdapters = append(s.ConfigAdapters, adapter)
+			}
+			return nil
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/config-adapters/delete", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := decodeBody(r, &body); err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = mutateState(func(s *AppState) error {
+			out := s.ConfigAdapters[:0]
+			for _, adapter := range s.ConfigAdapters {
+				if adapter.ID != body.ID {
+					out = append(out, adapter)
+				}
+			}
+			s.ConfigAdapters = out
 			return nil
 		})
 		writeJSON(w, map[string]bool{"ok": true})

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -283,18 +284,14 @@ func installedPackageAPKHash(a ADB, pkg string) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
-func managedTumbleTVAPKHash(abi string) (string, error) {
-	app, ok := catalogAppByID("tumbletv")
-	if !ok {
-		return "", errors.New("TumbleTV is not in the app catalog")
-	}
+func managedCatalogAPKHash(app CatalogApp, abi string) (string, error) {
 	rel, err := latestReleaseForApp(app)
 	if err != nil {
 		return "", err
 	}
 	asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
 	if asset == nil {
-		return "", fmt.Errorf("TumbleTV release %s has no matching APK", rel.Tag)
+		return "", fmt.Errorf("%s release %s has no matching APK", app.Name, rel.Tag)
 	}
 	path, err := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
 	if err != nil {
@@ -314,39 +311,44 @@ func managedTumbleTVAPKHash(abi string) (string, error) {
 	return fmt.Sprintf("%x", sum), nil
 }
 
-func verifyManagedTumbleTV(a ADB, box BoxRecord, log logger) error {
-	pkg := "tv.vanilla.live"
-	if app, ok := catalogAppByID("tumbletv"); ok && app.PackageName != "" {
-		pkg = app.PackageName
+func verifyManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger) error {
+	if pkg == "" {
+		return fmt.Errorf("%s does not have a package name yet", app.Name)
 	}
 	abi := box.ABI
 	if abi == "" {
 		abi = shellFirst(a, "getprop ro.product.cpu.abi")
 	}
-	expected, err := managedTumbleTVAPKHash(abi)
+	expected, err := managedCatalogAPKHash(app, abi)
 	if err != nil {
-		return fmt.Errorf("getting the managed TumbleTV release for verification: %v", err)
+		return fmt.Errorf("getting the managed %s release for verification: %v", app.Name, err)
 	}
 	installed, err := installedPackageAPKHash(a, pkg)
 	if err != nil {
-		return fmt.Errorf("reading the installed TumbleTV APK for verification: %v", err)
+		return fmt.Errorf("reading the installed %s APK for verification: %v", app.Name, err)
 	}
 	if installed != expected {
-		return errors.New("refusing to send ChanMesh credentials because the installed TumbleTV build does not exactly match the managed release")
+		return fmt.Errorf("refusing to send ChanMesh credentials because the installed %s build does not exactly match the managed release", app.Name)
 	}
-	log("  + verified TumbleTV matches the managed release build")
+	log("  + verified %s matches the managed release build", app.Name)
 	return nil
 }
 
-func configureTumbleTV(a ADB, box BoxRecord, log logger) error {
+func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger) error {
 	if !loadState().ChanMesh.AutoSync {
 		return nil
+	}
+	if app.ConfigProtocol != "tumbletv-config" {
+		return fmt.Errorf("%s uses unsupported config protocol %q", app.Name, app.ConfigProtocol)
+	}
+	if app.ConfigActivity == "" {
+		return fmt.Errorf("%s has no config activity configured", app.Name)
 	}
 	base, err := playerFacingChanmeshURL(loadState().ChanMesh.URL)
 	if err != nil {
 		return err
 	}
-	if err := verifyManagedTumbleTV(a, box, log); err != nil {
+	if err := verifyManagedPlayer(a, box, app, pkg, log); err != nil {
 		return err
 	}
 	cred, err := ensureChanmeshCredential(box, log)
@@ -359,39 +361,54 @@ func configureTumbleTV(a ADB, box BoxRecord, log logger) error {
 		return err
 	}
 	encoded := base64.StdEncoding.EncodeToString(raw)
-	log("==> Configuring TumbleTV with ChanMesh device %s", cred.Username)
-	out, err := a.sh("am", "start", "-n", "tv.vanilla.live/.MainActivity", "--es", "config_b64", encoded)
+	log("==> Configuring %s with ChanMesh device %s", app.Name, cred.Username)
+	out, err := a.sh("am", "start", "-n", app.ConfigActivity, "--es", "config_b64", encoded)
 	if err != nil || strings.Contains(out, "Error") {
 		safe := strings.ReplaceAll(out, encoded, "<redacted>")
-		return fmt.Errorf("starting TumbleTV with the managed config failed: %v %s", err, strings.TrimSpace(safe))
+		return fmt.Errorf("starting %s with the managed config failed: %v %s", app.Name, err, strings.TrimSpace(safe))
 	}
-	log("  + TumbleTV launched with its managed ChanMesh source")
+	log("  + %s launched with its managed ChanMesh source", app.Name)
 	return nil
 }
 
 func configureInstalledPlayers(a ADB, boxID string, installed map[string]string, log logger) error {
-	if _, selected := installed["tumbletv"]; !selected {
-		return nil
-	}
-	pkg := installed["tumbletv"]
-	if pkg == "" {
-		if app, ok := catalogAppByID("tumbletv"); ok {
-			pkg = app.PackageName
-		}
-	}
-	if pkg == "" {
-		pkg = "tv.vanilla.live"
-	}
-	present, err := packageInstalledForUser(a, pkg)
-	if err != nil {
-		return fmt.Errorf("checking whether TumbleTV is installed: %v", err)
-	}
-	if !present {
+	if !loadState().ChanMesh.AutoSync {
 		return nil
 	}
 	box, found := boxByID(boxID)
 	if !found {
 		box = BoxRecord{ID: boxID, Address: boxID}
 	}
-	return configureTumbleTV(a, box, log)
+	ids := make([]string, 0, len(installed))
+	for id := range installed {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	problems := []error{}
+	for _, id := range ids {
+		app, ok := catalogAppByID(id)
+		if !ok || app.ConfigProtocol == "" {
+			continue
+		}
+		pkg := installed[id]
+		if pkg == "" {
+			pkg = app.PackageName
+		}
+		if pkg == "" {
+			problems = append(problems, fmt.Errorf("%s package name is unknown", app.Name))
+			continue
+		}
+		present, err := packageInstalledForUser(a, pkg)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("checking whether %s is installed: %v", app.Name, err))
+			continue
+		}
+		if !present {
+			continue
+		}
+		if err := configureChanmeshPlayer(a, box, app, pkg, log); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	return errors.Join(problems...)
 }

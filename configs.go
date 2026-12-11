@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-var configExtensions = []string{".qlbackup", ".qltheme", ".plbackup", ".pltheme", ".own", ".json", ".zip", ".backup", ".bak", ".nptv", ".xml", ".ini", ".cfg"}
-var configSearchDirs = []string{"/sdcard/Documents", "/sdcard/Download", "/sdcard/Download/Gander", "/sdcard/Documents/QLauncher", "/sdcard/Download/QLauncher"}
-
 type configArtifact struct {
 	App      string    `json:"app"`
 	Name     string    `json:"name"`
@@ -22,6 +19,71 @@ type configArtifact struct {
 }
 
 func configsDir(app string) string { return filepath.Join(dataDir, "configs", cleanID(app)) }
+
+func cleanList(values []string, normalize func(string) string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		value = normalize(value)
+		if value != "" && !seen[value] {
+			seen[value] = true
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func validateConfigAdapter(adapter *ConfigAdapter) error {
+	adapter.Name = strings.TrimSpace(adapter.Name)
+	if adapter.Name == "" {
+		return errors.New("adapter name required")
+	}
+	if adapter.ID == "" {
+		adapter.ID = cleanID(adapter.Name)
+	}
+	adapter.ID = cleanID(adapter.ID)
+	adapter.AppID = cleanID(adapter.AppID)
+	if adapter.ID == "" || adapter.AppID == "" {
+		return errors.New("adapter and app IDs are required")
+	}
+	adapter.Extensions = cleanList(adapter.Extensions, func(ext string) string {
+		ext = strings.ToLower(strings.TrimSpace(ext))
+		if ext != "" && !strings.HasPrefix(ext, ".") {
+			ext = "." + ext
+		}
+		return ext
+	})
+	if len(adapter.Extensions) == 0 {
+		return errors.New("at least one file extension is required")
+	}
+	cleanDir := func(dir string) string { return strings.TrimRight(strings.TrimSpace(dir), "/") }
+	adapter.SearchDirs = cleanList(adapter.SearchDirs, cleanDir)
+	adapter.CaptureDir = cleanDir(adapter.CaptureDir)
+	adapter.RemoteDir = cleanDir(adapter.RemoteDir)
+	for _, dir := range append(append([]string{}, adapter.SearchDirs...), adapter.CaptureDir, adapter.RemoteDir) {
+		if dir != "" && !strings.HasPrefix(dir, "/sdcard/") {
+			return errors.New("adapter directories must stay under /sdcard/")
+		}
+	}
+	adapter.PackageMatch = strings.TrimSpace(adapter.PackageMatch)
+	adapter.ImportActivity = strings.TrimSpace(adapter.ImportActivity)
+	adapter.Automation = strings.TrimSpace(adapter.Automation)
+	if adapter.Automation != "" && adapter.Automation != "qlauncher" {
+		return errors.New("unsupported adapter automation")
+	}
+	if adapter.Automation == "qlauncher" && (adapter.PackageMatch == "" || adapter.CaptureDir == "") {
+		return errors.New("QLauncher automation requires a package match and capture directory")
+	}
+	if adapter.ImportActivity != "" {
+		if adapter.PackageMatch == "" {
+			return errors.New("package match is required when an import activity is configured")
+		}
+		if !strings.HasPrefix(adapter.ImportActivity, ".") && !strings.Contains(adapter.ImportActivity, "/") {
+			return errors.New("import activity must be a component or a relative activity such as .settings.ImportActivity")
+		}
+	}
+	return nil
+}
 
 func cleanArtifactName(name string) string {
 	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
@@ -32,14 +94,72 @@ func cleanArtifactName(name string) string {
 	return name
 }
 
-func validArtifactExt(name string) bool {
-	lower := strings.ToLower(name)
-	for _, ext := range configExtensions {
-		if strings.HasSuffix(lower, ext) {
-			return true
+func adapterHasExtension(adapter ConfigAdapter, lowerName string) (int, bool) {
+	best := 0
+	for _, ext := range adapter.Extensions {
+		ext = strings.ToLower(strings.TrimSpace(ext))
+		if ext != "" && strings.HasSuffix(lowerName, ext) && len(ext) > best {
+			best = len(ext)
 		}
 	}
-	return false
+	return best, best > 0
+}
+
+func configAdapterForFile(name string) (ConfigAdapter, bool) {
+	lower := strings.ToLower(name)
+	var best ConfigAdapter
+	bestLen := 0
+	for _, adapter := range loadState().ConfigAdapters {
+		if !adapter.Enabled {
+			continue
+		}
+		if n, ok := adapterHasExtension(adapter, lower); ok && n > bestLen {
+			best = adapter
+			bestLen = n
+		}
+	}
+	return best, bestLen > 0
+}
+
+func configAdapterForAutomation(automation string) (ConfigAdapter, bool) {
+	for _, adapter := range loadState().ConfigAdapters {
+		if adapter.Enabled && adapter.Automation == automation {
+			return adapter, true
+		}
+	}
+	return ConfigAdapter{}, false
+}
+
+func configAdapterForApp(appID string) (ConfigAdapter, bool) {
+	for _, adapter := range loadState().ConfigAdapters {
+		if adapter.Enabled && adapter.AppID == cleanID(appID) {
+			return adapter, true
+		}
+	}
+	return ConfigAdapter{}, false
+}
+
+func configSearchDirs() []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, adapter := range loadState().ConfigAdapters {
+		if !adapter.Enabled {
+			continue
+		}
+		for _, dir := range adapter.SearchDirs {
+			dir = strings.TrimRight(strings.TrimSpace(dir), "/")
+			if dir != "" && !seen[dir] {
+				seen[dir] = true
+				out = append(out, dir)
+			}
+		}
+	}
+	return out
+}
+
+func validArtifactExt(name string) bool {
+	_, ok := configAdapterForFile(name)
+	return ok
 }
 
 func artifactPath(appID, name string) (string, error) {
@@ -48,8 +168,8 @@ func artifactPath(appID, name string) (string, error) {
 		return "", errors.New("app is required")
 	}
 	name = cleanArtifactName(name)
-	if name == "" || !validArtifactExt(name) {
-		return "", errors.New("unsupported backup/config file type")
+	if name == "" || strings.HasSuffix(name, ".meta.json") {
+		return "", errors.New("backup/config file name is required")
 	}
 	return filepath.Join(configsDir(appID), name), nil
 }
@@ -68,7 +188,7 @@ func listConfigArtifacts() []configArtifact {
 				continue
 			}
 			st, err := e.Info()
-			if err != nil || !validArtifactExt(e.Name()) {
+			if err != nil {
 				continue
 			}
 			out = append(out, configArtifact{App: appDir.Name(), Name: e.Name(), Size: st.Size(), Modified: st.ModTime()})
@@ -118,17 +238,10 @@ func adbLs(a ADB, dir string) []string {
 }
 
 func configAppForFile(name string) string {
-	lower := strings.ToLower(name)
-	switch {
-	case strings.HasSuffix(lower, ".qlbackup") || strings.HasSuffix(lower, ".qltheme"):
-		return "qlauncher"
-	case strings.HasSuffix(lower, ".own"):
-		return "owntv"
-	case strings.HasSuffix(lower, ".nptv"):
-		return "nuvio"
-	default:
-		return "misc"
+	if adapter, ok := configAdapterForFile(name); ok {
+		return adapter.AppID
 	}
+	return "misc"
 }
 
 func pullConfigArtifacts(boxID string, log logger) error {
@@ -142,7 +255,7 @@ func pullConfigArtifacts(boxID string, log logger) error {
 	if source == "" {
 		source = "box"
 	}
-	for _, dir := range configSearchDirs {
+	for _, dir := range configSearchDirs() {
 		for _, name := range adbLs(a, dir) {
 			if !validArtifactExt(name) {
 				continue
@@ -202,9 +315,10 @@ func pushConfigArtifact(boxID, appID, name string, log logger) error {
 	if err != nil {
 		return err
 	}
+	adapter, hasAdapter := configAdapterForApp(appID)
 	remoteDir := "/sdcard/Download/Gander"
-	if appID == "qlauncher" {
-		remoteDir = "/sdcard/Documents/QLauncher"
+	if hasAdapter && adapter.RemoteDir != "" {
+		remoteDir = adapter.RemoteDir
 	}
 	remote := strings.TrimRight(remoteDir, "/") + "/" + filepath.Base(path)
 	log("==> Staging %s on the box", filepath.Base(path))
@@ -216,28 +330,38 @@ func pushConfigArtifact(boxID, appID, name string, log logger) error {
 	}
 	log("  staged at %s", remote)
 
-	if appID == "qlauncher" {
-		pkg := packageContaining(a, "qlauncher")
+	if hasAdapter && adapter.ImportActivity != "" {
+		pkg := packageContaining(a, adapter.PackageMatch)
 		if pkg == "" {
-			return errors.New("QLauncher is not installed")
+			return fmt.Errorf("%s is not installed", adapter.Name)
 		}
-		_, _ = a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow")
-		log("==> Opening QLauncher's import screen")
-		out, err := a.sh("am", "start", "-n", pkg+"/.settings.backup.ImportActivity", "-a", "android.intent.action.VIEW", "-d", "file://"+remote)
+		if adapter.Automation == "qlauncher" {
+			_, _ = a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow")
+		}
+		component := adapter.ImportActivity
+		if !strings.Contains(component, "/") {
+			component = pkg + "/" + component
+		}
+		log("==> Opening the %s import screen", adapter.Name)
+		out, err := a.sh("am", "start", "-n", component, "-a", "android.intent.action.VIEW", "-d", "file://"+remote)
 		if err != nil || strings.Contains(out, "Error") {
 			return fmt.Errorf("backup is staged, but the import screen did not open: %v %s", err, strings.TrimSpace(out))
 		}
-		if password := readArtifactPassword(path); password != "" {
-			log("==> Completing QLauncher import with the stored managed password")
-			if err := qlauncherFinishImport(a, password, log); err != nil {
-				return fmt.Errorf("backup is staged, but automated import did not finish: %v", err)
+		if adapter.Automation == "qlauncher" {
+			if password := readArtifactPassword(path); password != "" {
+				log("==> Completing QLauncher import with the stored managed password")
+				if err := qlauncherFinishImport(a, password, log); err != nil {
+					return fmt.Errorf("backup is staged, but automated import did not finish: %v", err)
+				}
+			} else {
+				log("Import screen opened. Finish the password/confirmation on the TV.")
 			}
 		} else {
-			log("Import screen opened. Finish the password/confirmation on the TV.")
+			log("Import screen opened. Finish the app's confirmation on the TV.")
 		}
 		return nil
 	}
 
-	log("No direct import trigger is confirmed for this app yet. The file is staged in Download/Gander for the app's own restore flow.")
+	log("No direct import trigger is configured for this app. The file is staged in %s for the app's own restore flow.", remoteDir)
 	return nil
 }

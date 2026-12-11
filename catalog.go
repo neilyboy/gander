@@ -469,7 +469,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 						installed[id] = pkg
 						continue
 					}
-					if id != "tumbletv" && !forceBuild {
+					if !app.ReplaceMismatch && !forceBuild {
 						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
 						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
