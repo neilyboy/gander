@@ -78,3 +78,13 @@ func TestEnsureChanmeshCredentialRotatesAndPersistsEncrypted(t *testing.T) {
 		t.Fatal("device password did not decrypt after reloading state")
 	}
 }
+
+func TestSelectPackageAPKPath(t *testing.T) {
+	out := "package:/data/app/example-split.apk\npackage:/data/app/base.apk\n"
+	if got := selectPackageAPKPath(out); got != "/data/app/base.apk" {
+		t.Fatalf("expected base APK, got %q", got)
+	}
+	if got := selectPackageAPKPath("package:/data/app/only.apk\n"); got != "/data/app/only.apk" {
+		t.Fatalf("expected only APK, got %q", got)
+	}
+}

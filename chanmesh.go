@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -241,12 +244,109 @@ func playerFacingChanmeshURL(raw string) (string, error) {
 	return base, nil
 }
 
+func selectPackageAPKPath(pmPathOutput string) string {
+	paths := []string{}
+	for _, line := range strings.Split(pmPathOutput, "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "package:"))
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	for _, path := range paths {
+		if filepath.Base(path) == "base.apk" {
+			return path
+		}
+	}
+	if len(paths) > 0 {
+		return paths[0]
+	}
+	return ""
+}
+
+func installedPackageAPKHash(a ADB, pkg string) (string, error) {
+	out, err := a.sh("pm", "path", pkg)
+	if err != nil {
+		return "", err
+	}
+	apkPath := selectPackageAPKPath(out)
+	if apkPath == "" {
+		return "", errors.New("package has no installed APK path")
+	}
+	raw, err := a.runBytes(2*time.Minute, "exec-out", "cat", apkPath)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) == 0 {
+		return "", errors.New("installed APK read was empty")
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", sum), nil
+}
+
+func managedTumbleTVAPKHash(abi string) (string, error) {
+	app, ok := catalogAppByID("tumbletv")
+	if !ok {
+		return "", errors.New("TumbleTV is not in the app catalog")
+	}
+	rel, err := latestReleaseForApp(app)
+	if err != nil {
+		return "", err
+	}
+	asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
+	if asset == nil {
+		return "", fmt.Errorf("TumbleTV release %s has no matching APK", rel.Tag)
+	}
+	path, err := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
+	if err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(strings.ToLower(path), ".zip") {
+		path, err = extractAPKFromZip(path)
+		if err != nil {
+			return "", err
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", sum), nil
+}
+
+func verifyManagedTumbleTV(a ADB, box BoxRecord, log logger) error {
+	pkg := "tv.vanilla.live"
+	if app, ok := catalogAppByID("tumbletv"); ok && app.PackageName != "" {
+		pkg = app.PackageName
+	}
+	abi := box.ABI
+	if abi == "" {
+		abi = shellFirst(a, "getprop ro.product.cpu.abi")
+	}
+	expected, err := managedTumbleTVAPKHash(abi)
+	if err != nil {
+		return fmt.Errorf("getting the managed TumbleTV release for verification: %v", err)
+	}
+	installed, err := installedPackageAPKHash(a, pkg)
+	if err != nil {
+		return fmt.Errorf("reading the installed TumbleTV APK for verification: %v", err)
+	}
+	if installed != expected {
+		return errors.New("refusing to send ChanMesh credentials because the installed TumbleTV build does not exactly match the managed release")
+	}
+	log("  + verified TumbleTV matches the managed release build")
+	return nil
+}
+
 func configureTumbleTV(a ADB, box BoxRecord, log logger) error {
 	if !loadState().ChanMesh.AutoSync {
 		return nil
 	}
 	base, err := playerFacingChanmeshURL(loadState().ChanMesh.URL)
 	if err != nil {
+		return err
+	}
+	if err := verifyManagedTumbleTV(a, box, log); err != nil {
 		return err
 	}
 	cred, err := ensureChanmeshCredential(box, log)
