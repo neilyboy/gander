@@ -24,8 +24,9 @@ type ghAsset struct {
 }
 
 type ghRelease struct {
-	Tag    string    `json:"tag_name"`
-	Assets []ghAsset `json:"assets"`
+	Tag        string    `json:"tag_name"`
+	Prerelease bool      `json:"prerelease"`
+	Assets     []ghAsset `json:"assets"`
 }
 
 type CatalogStatus struct {
@@ -93,13 +94,20 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 	var r ghRelease
 	if prerelease {
 		var all []ghRelease
-		if err := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err != nil {
+		if err := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=10", &all); err != nil {
 			return r, err
 		}
-		if len(all) == 0 {
-			return r, errors.New("no GitHub releases")
+		found := false
+		for _, candidate := range all {
+			if candidate.Prerelease {
+				r = candidate
+				found = true
+				break
+			}
 		}
-		r = all[0]
+		if !found {
+			return r, errors.New("no GitHub prereleases")
+		}
 	} else {
 		err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
 		if err != nil || len(r.Assets) == 0 {
