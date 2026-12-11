@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -36,10 +37,11 @@ type authFile struct {
 }
 
 type auth struct {
-	mu    sync.Mutex
-	path  string
-	f     *authFile
-	fails map[string][]time.Time
+	mu     sync.Mutex
+	path   string
+	f      *authFile
+	broken bool
+	fails  map[string][]time.Time
 }
 
 func newAuth(dir string) *auth {
@@ -48,7 +50,11 @@ func newAuth(dir string) *auth {
 		var f authFile
 		if json.Unmarshal(b, &f) == nil && f.Hash != "" {
 			a.f = &f
+		} else {
+			a.broken = true
 		}
+	} else if !os.IsNotExist(err) {
+		a.broken = true
 	}
 	return a
 }
@@ -86,19 +92,44 @@ func randHex(n int) string {
 func (a *auth) hasPassword() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.f != nil
+	return a.f != nil || a.broken
 }
 
-func (a *auth) setPassword(pw string) error {
+func (a *auth) writePassword(pw string) (*authFile, error) {
 	salt := randHex(16)
 	f := &authFile{Salt: salt, Iter: pbkdf2Iter, Secret: randHex(32),
 		Hash: hex.EncodeToString(pbkdf2SHA256([]byte(pw), []byte(salt), pbkdf2Iter, 32))}
 	b, _ := json.MarshalIndent(f, "", "  ")
 	if err := os.WriteFile(a.path, b, 0o600); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+var errPasswordExists = errors.New("a password is already set")
+
+func (a *auth) setInitialPassword(pw string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.f != nil || a.broken {
+		return errPasswordExists
+	}
+	f, err := a.writePassword(pw)
+	if err != nil {
+		return err
+	}
+	a.f = f
+	return nil
+}
+
+func (a *auth) setPassword(pw string) error {
+	f, err := a.writePassword(pw)
+	if err != nil {
 		return err
 	}
 	a.mu.Lock()
 	a.f = f
+	a.broken = false
 	a.mu.Unlock()
 	return nil
 }
@@ -170,7 +201,7 @@ func remoteIP(r *http.Request) net.IP {
 // clientKey identifies a browser for login throttling, looking through a reverse proxy on the local network.
 func clientKey(r *http.Request) string {
 	ip := remoteIP(r)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" && privateIP(ip) {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" && privateIP(ip) && os.Getenv("GANDER_TRUST_PROXY") == "1" {
 		first, _, _ := strings.Cut(xff, ",")
 		return strings.TrimSpace(first)
 	}
@@ -240,8 +271,12 @@ func (a *auth) register(mux *http.ServeMux) {
 			authErr(w, http.StatusBadRequest, "Use at least 8 characters.")
 			return
 		}
-		if err := a.setPassword(pw); err != nil {
-			authErr(w, http.StatusInternalServerError, err.Error())
+		if err := a.setInitialPassword(pw); err != nil {
+			if errors.Is(err, errPasswordExists) {
+				authErr(w, http.StatusConflict, "A password is already set. Sign in instead.")
+			} else {
+				authErr(w, http.StatusInternalServerError, err.Error())
+			}
 			return
 		}
 		a.startSession(w, r)
