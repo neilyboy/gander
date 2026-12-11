@@ -464,6 +464,12 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 						installed[id] = pkg
 						continue
 					}
+					if id != "tumbletv" {
+						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
+						grantTVFilePickerAccess(a, pkg, log)
+						installed[id] = pkg
+						continue
+					}
 					installedHash, hashErr := installedPackageAPKHash(a, pkg)
 					if hashErr == nil && newHash != "" && installedHash == newHash {
 						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
