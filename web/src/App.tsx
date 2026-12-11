@@ -598,7 +598,7 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
     </section>
     {adapter && <section className="card">
       <form onSubmit={saveAdapter}>
-        <h2>{adapter.id ? 'Edit config adapter' : 'Add config adapter'}</h2>
+        <h2>{editingExistingAdapter ? 'Edit config adapter' : 'Add config adapter'}</h2>
         <div className="grid two">
           <div>
             <label>Name<input required value={adapter.name} onChange={e => setAdapter({ ...adapter, name: e.target.value })} /></label>
