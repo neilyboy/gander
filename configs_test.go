@@ -114,3 +114,25 @@ func TestLoadStateDoesNotMergeAdapterDefaultsIntoSavedEntries(t *testing.T) {
 		t.Fatalf("stale default fields leaked into saved adapter: %#v", got[0])
 	}
 }
+
+func TestLoadStateMigratesLegacyIntegrationsAndAdapters(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = old })
+	raw := `{"stateVersion":1,"catalog":[{"id":"tumbletv","name":"TumbleTV","enabled":true},{"id":"qlauncher","name":"QLauncher","enabled":true}]}`
+	if err := os.WriteFile(filepath.Join(dataDir, "state.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := loadState()
+	if len(s.ConfigAdapters) != len(defaultConfigAdapters()) {
+		t.Fatalf("default adapters missing: %#v", s.ConfigAdapters)
+	}
+	for _, app := range s.Catalog {
+		if app.ID == "tumbletv" && (app.ConfigProtocol != "tumbletv-config" || app.ConfigActivity == "" || !app.ReplaceMismatch) {
+			t.Fatalf("legacy TumbleTV integration not migrated: %#v", app)
+		}
+		if app.ID == "qlauncher" && app.SetupAutomation != "qlauncher" {
+			t.Fatalf("legacy QLauncher automation not migrated: %#v", app)
+		}
+	}
+}
