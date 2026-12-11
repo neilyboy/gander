@@ -414,9 +414,9 @@ func restoreBackedUpPackage(a ADB, packageBackupPath, pkg string) (bool, error) 
 		return false, nil
 	}
 	sort.Strings(files)
-	args := []string{"install", "-r", "-g"}
+	args := []string{"install", "-r"}
 	if len(files) > 1 {
-		args = []string{"install-multiple", "-r", "-g"}
+		args = []string{"install-multiple", "-r"}
 	}
 	args = append(args, files...)
 	out, err := a.run(8*time.Minute, args...)
