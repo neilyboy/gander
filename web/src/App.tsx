@@ -93,20 +93,23 @@ export default function App() {
   }
   function notify(msg: string) { setToast(msg); setTimeout(() => setToast(''), 3600); }
   async function runOp(path: string, body: any, after?: () => void) {
-    const op = await api<Operation>(path, body);
-    setOperations(prev => [op, ...prev.filter(x => x.id !== op.id)]);
-    const timer = setInterval(async () => {
-      try {
-        const cur = await api<Operation>('/api/operation?id=' + encodeURIComponent(op.id));
-        setOperations(prev => [cur, ...prev.filter(x => x.id !== cur.id)]);
-        if (cur.status !== 'running') {
-          clearInterval(timer);
-          loadState();
-          after?.();
-          if (!after) notify(`Operation ${cur.kind} ${cur.status}`);
-        }
-      } catch { clearInterval(timer); }
-    }, 900);
+    try {
+      const op = await api<Operation>(path, body);
+      setOperations(prev => [op, ...prev.filter(x => x.id !== op.id)]);
+      if (op.kind !== 'remote-control') setTab('operations');
+      const timer = setInterval(async () => {
+        try {
+          const cur = await api<Operation>('/api/operation?id=' + encodeURIComponent(op.id));
+          setOperations(prev => [cur, ...prev.filter(x => x.id !== cur.id)]);
+          if (cur.status !== 'running') {
+            clearInterval(timer);
+            loadState();
+            after?.();
+            if (!after) notify(`Operation ${cur.kind} ${cur.status}`);
+          }
+        } catch { clearInterval(timer); }
+      }, 900);
+    } catch (e) { notify((e as Error).message); }
   }
 
   if (!auth) return <div className="boot"><div className="brandmark">Gander</div><p>{authError || 'Loading…'}</p></div>;
@@ -488,13 +491,15 @@ function IntegrationsPage({ notify }: { notify: (s: string) => void }) {
 
 function OperationsPage({ operations }: { operations: Operation[] }) {
   const [open, setOpen] = useState(operations[0]?.id || '');
+  const logRef = useRef<HTMLPreElement>(null);
   useEffect(() => { if (!open && operations.length) setOpen(operations[0].id); }, [operations, open]);
   const current = operations.find(o => o.id === open) || operations[0];
+  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [current?.id, current?.logs.length]);
   return <>
     <section className="hero compact"><div><h1>Operations</h1><p>Every long-running fleet action is auditable here while it runs.</p></div></section>
     <section className="grid opsgrid">
       <div className="card oplist">{operations.map(op => <button key={op.id} className={cx('oprow', current?.id === op.id && 'selected')} onClick={() => setOpen(op.id)}><b>{op.kind}</b><span className={cx('status', op.status)}>{op.status}</span><small>{fmtTime(op.createdAt)}</small></button>)}{!operations.length && <p className="muted">No operations yet.</p>}</div>
-      <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}<pre>{current.logs.join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
+      <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}<pre ref={logRef}>{current.logs.join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
     </section>
   </>;
 }

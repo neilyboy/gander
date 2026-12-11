@@ -63,7 +63,13 @@ func githubJSON(url string, v any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("GitHub returned %s", resp.Status)
+		msg := fmt.Sprintf("GitHub returned %s", resp.Status)
+		if resp.StatusCode == 404 {
+			msg += " (repository may be private or missing; set GITHUB_TOKEN for private release sources)"
+		} else if resp.StatusCode == 403 {
+			msg += " (rate limit or access denied; set GITHUB_TOKEN)"
+		}
+		return errors.New(msg)
 	}
 	return json.NewDecoder(resp.Body).Decode(v)
 }
@@ -299,6 +305,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 		}
 	}
 	abi, _ := a.sh("getprop", "ro.product.cpu.abi")
+	failures := []string{}
 	for _, id := range expanded {
 		app, ok := catalogAppByID(id)
 		if !ok {
@@ -310,11 +317,15 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 		}
 		rel, err := latestReleaseForApp(app)
 		if err != nil {
-			return installed, fmt.Errorf("%s: %v", app.Name, err)
+			failures = append(failures, fmt.Sprintf("%s: %v", app.Name, err))
+			log("  ! skipping %s: %v", app.Name, err)
+			continue
 		}
 		asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
 		if asset == nil {
-			return installed, fmt.Errorf("%s: release %s has no APK", app.Name, rel.Tag)
+			failures = append(failures, fmt.Sprintf("%s: release %s has no APK", app.Name, rel.Tag))
+			log("  ! skipping %s: release %s has no APK", app.Name, rel.Tag)
+			continue
 		}
 		if dryRun {
 			log("  [dry run] install %s %s (%s)", app.Name, rel.Tag, asset.Name)
@@ -323,12 +334,16 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 		log("  %s %s: downloading %s", app.Name, rel.Tag, asset.Name)
 		path, err := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
 		if err != nil {
-			return installed, fmt.Errorf("%s download: %v", app.Name, err)
+			failures = append(failures, fmt.Sprintf("%s download: %v", app.Name, err))
+			log("  ! skipping %s: download failed: %v", app.Name, err)
+			continue
 		}
 		if strings.HasSuffix(strings.ToLower(path), ".zip") {
 			path, err = extractAPKFromZip(path)
 			if err != nil {
-				return installed, fmt.Errorf("%s APK extraction: %v", app.Name, err)
+				failures = append(failures, fmt.Sprintf("%s APK extraction: %v", app.Name, err))
+				log("  ! skipping %s: APK extraction failed: %v", app.Name, err)
+				continue
 			}
 		}
 		pkg := app.PackageName
@@ -342,7 +357,9 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			if strings.Contains(msg, "INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
 				msg += " (signature conflict; Gander does not delete existing app data automatically)"
 			}
-			return installed, fmt.Errorf("installing %s failed: %v %s", app.Name, err, msg)
+			failures = append(failures, fmt.Sprintf("installing %s failed: %v %s", app.Name, err, msg))
+			log("  ! installing %s failed: %v %s", app.Name, err, msg)
+			continue
 		}
 		installed[id] = pkg
 		if pkg == "com.mcanalagoz.tvpicker" {
@@ -353,6 +370,9 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			}
 		}
 		log("  + %s installed", app.Name)
+	}
+	if len(failures) > 0 {
+		return installed, errors.New(strings.Join(failures, "; "))
 	}
 	return installed, nil
 }

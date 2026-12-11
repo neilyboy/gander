@@ -182,11 +182,13 @@ func provision(o ProvisionOpts, log logger) error {
 		log("  - %s", p)
 	}
 
+	problems := []string{}
 	if len(o.InstallApps) > 0 {
 		log("==> Installing optional apps from their latest managed release sources")
 		installed, err := installCatalogApps(a, o.InstallApps, o.DryRun, log)
 		if err != nil {
-			return err
+			problems = append(problems, err.Error())
+			log("  ! continuing the rest of provisioning despite app-install errors")
 		}
 		if installed["qlauncher"] != "" && !o.DryRun {
 			if err := prepareQLauncher(a, installed["qlauncher"], do, log); err != nil {
@@ -204,11 +206,19 @@ func provision(o ProvisionOpts, log logger) error {
 					}
 				}
 				if pkg == "" {
-					return fmt.Errorf("launcher %s is not installed or its package is unknown", o.SetLauncher)
-				}
-				log("==> Making %s the home screen", o.SetLauncher)
-				if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
-					return err
+					problems = append(problems, fmt.Sprintf("launcher %s is not installed or its package is unknown", o.SetLauncher))
+					log("  ! launcher %s is not installed or its package is unknown", o.SetLauncher)
+				} else if present, err := packages(a, ""); err != nil {
+					return fmt.Errorf("checking whether launcher %s is installed: %v", pkg, err)
+				} else if !present[pkg] {
+					problems = append(problems, fmt.Sprintf("launcher %s did not install", o.SetLauncher))
+					log("  ! not activating %s because package %s is not installed", o.SetLauncher, pkg)
+				} else {
+					log("==> Making %s the home screen", o.SetLauncher)
+					if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
+						problems = append(problems, err.Error())
+						log("  ! launcher activation failed: %v", err)
+					}
 				}
 			}
 		}
@@ -218,9 +228,17 @@ func provision(o ProvisionOpts, log logger) error {
 		log("==> Waiting 15 seconds so Android saves package state")
 		time.Sleep(15 * time.Second)
 		log("==> Rebooting")
-		_, _ = a.run(20*time.Second, "reboot")
+		if out, err := a.run(20*time.Second, "reboot"); err != nil {
+			log("  ! reboot command failed: %v %s", err, strings.TrimSpace(out))
+		} else {
+			log("  + reboot command accepted; the box may drop offline for about a minute")
+		}
 	}
-	log("Done.")
+	if len(problems) > 0 {
+		log("Done with warnings: %s", strings.Join(problems, "; "))
+	} else {
+		log("Done.")
+	}
 	return nil
 }
 
