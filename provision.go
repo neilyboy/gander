@@ -270,7 +270,11 @@ func provision(o ProvisionOpts, log logger) error {
 			}
 			log("  backed up %d APK file(s) for %s", count, p)
 		}
-		if err := do("remove "+p, "pm", "uninstall", "-k", "--user", "0", p); err != nil {
+		uninstall := []string{"pm", "uninstall", "-k", "--user", "0", p}
+		if userPkgs[p] {
+			uninstall = []string{"pm", "uninstall", "-k", p}
+		}
+		if err := do("remove "+p, uninstall...); err != nil {
 			if err2 := do("disable "+p, "pm", "disable-user", "--user", "0", p); err2 != nil {
 				log("  ! could not remove %s", p)
 				continue
