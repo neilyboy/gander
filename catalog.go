@@ -308,6 +308,23 @@ func installedVersionCode(a ADB, pkg string) int64 {
 	return parseInstalledVersionCode(out)
 }
 
+func packageListHas(out, pkg string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "package:")) == pkg {
+			return true
+		}
+	}
+	return false
+}
+
+func packageInstalledForUser(a ADB, pkg string) (bool, error) {
+	out, err := a.sh("pm", "list", "packages", "--user", "0", pkg)
+	if err != nil {
+		return false, err
+	}
+	return packageListHas(out, pkg), nil
+}
+
 func grantTVFilePickerAccess(a ADB, pkg string, log logger) {
 	if pkg != "com.mcanalagoz.tvpicker" {
 		return
@@ -414,10 +431,23 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			newVersion := apkVersionCode(path)
 			installedVersion := installedVersionCode(a, pkg)
 			if newVersion > 0 && installedVersion >= newVersion {
-				log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
-				grantTVFilePickerAccess(a, pkg, log)
-				installed[id] = pkg
-				continue
+				present, presentErr := packageInstalledForUser(a, pkg)
+				if presentErr == nil && present {
+					log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
+					grantTVFilePickerAccess(a, pkg, log)
+					installed[id] = pkg
+					continue
+				}
+				if presentErr == nil {
+					out, restoreErr := a.sh("cmd", "package", "install-existing", "--user", "0", pkg)
+					lower := strings.ToLower(out)
+					if restoreErr == nil && !strings.Contains(lower, "error") && !strings.Contains(lower, "failure") {
+						log("  + restored %s for the TV user (versionCode %d)", app.Name, installedVersion)
+						grantTVFilePickerAccess(a, pkg, log)
+						installed[id] = pkg
+						continue
+					}
+				}
 			}
 		}
 		out, err := a.run(8*time.Minute, "install", "-r", "-g", path)

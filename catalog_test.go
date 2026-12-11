@@ -49,3 +49,13 @@ func TestParseInstalledVersionCode(t *testing.T) {
 		t.Fatalf("expected version code, got %d", got)
 	}
 }
+
+func TestPackageListHas(t *testing.T) {
+	out := "package:com.example.one\npackage:tv.vanilla.live\n"
+	if !packageListHas(out, "tv.vanilla.live") {
+		t.Fatal("expected exact package match")
+	}
+	if packageListHas(out, "tv.vanilla") {
+		t.Fatal("prefix must not count as installed")
+	}
+}
