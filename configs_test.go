@@ -159,3 +159,12 @@ func TestSaveArtifactDoesNotClobberTmpNamedLibraryFile(t *testing.T) {
 		t.Fatalf("tmp-named artifact changed: %q %v", raw, err)
 	}
 }
+
+func TestEmptyConfigAdapterListStaysEmpty(t *testing.T) {
+	s := defaultState()
+	s.ConfigAdapters = []ConfigAdapter{}
+	withTestState(t, s)
+	if got := loadState().ConfigAdapters; len(got) != 0 {
+		t.Fatalf("empty adapter list was reseeded: %#v", got)
+	}
+}

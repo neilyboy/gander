@@ -85,7 +85,7 @@ type AppState struct {
 	DesiredApps       []string                    `json:"desiredApps,omitempty"`
 	ChanMesh          ChanMeshSettings            `json:"chanmesh,omitempty"`
 	DeviceCredentials map[string]DeviceCredential `json:"deviceCredentials,omitempty"`
-	ConfigAdapters    []ConfigAdapter             `json:"configAdapters,omitempty"`
+	ConfigAdapters    []ConfigAdapter             `json:"configAdapters"`
 	UpdatedAt         int64                       `json:"updatedAt,omitempty"`
 	StateVersion      int                         `json:"stateVersion"`
 }
