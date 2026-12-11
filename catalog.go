@@ -94,16 +94,22 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 
 	var r ghRelease
 	if prerelease {
-		var all []ghRelease
-		if err := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=10", &all); err != nil {
-			return r, err
-		}
 		found := false
-		for _, candidate := range all {
-			if candidate.Prerelease {
-				r = candidate
-				found = true
+		for page := 1; !found; page++ {
+			var all []ghRelease
+			url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repo, page)
+			if err := githubJSON(url, &all); err != nil {
+				return r, err
+			}
+			if len(all) == 0 {
 				break
+			}
+			for _, candidate := range all {
+				if candidate.Prerelease {
+					r = candidate
+					found = true
+					break
+				}
 			}
 		}
 		if !found {
