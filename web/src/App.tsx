@@ -307,6 +307,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
 
 type ProvisionPlan = { remove?: string[]; apps?: string[]; launcher?: string; dryRun?: boolean; reboot?: boolean };
 const provisionPlanKey = 'gander-provision-plan';
+const removalSelections: Record<string, string[]> = {};
 function loadProvisionPlan(): ProvisionPlan {
   try { return JSON.parse(sessionStorage.getItem(provisionPlanKey) || '{}') as ProvisionPlan; } catch { return {}; }
 }
@@ -316,7 +317,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
   const [bloat, setBloat] = useState<BloatPkg[]>([]);
   const [bloatLoading, setBloatLoading] = useState(false);
   const [bloatError, setBloatError] = useState('');
-  const [remove, setRemove] = useState<string[]>([]);
+  const [remove, setRemove] = useState<string[]>(removalSelections[selected] || []);
   const [apps, setApps] = useState<string[]>(initialPlan.apps || ['qlauncher']);
   const [launcher, setLauncher] = useState(initialPlan.launcher ?? 'qlauncher');
   const [dryRun, setDryRun] = useState(initialPlan.dryRun ?? true);
@@ -327,11 +328,15 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
     let active = true;
     setBloatLoading(true);
     setBloatError('');
-    setRemove([]);
+    setRemove(removalSelections[selected] || []);
     api<BloatPkg[]>(`/api/boxes/debloat?box=${encodeURIComponent(selected)}`).then(list => {
       if (!active) return;
       setBloat(list);
-      setRemove(current => current.filter(pkg => list.some(candidate => candidate.package === pkg)));
+      setRemove(current => {
+        const next = current.filter(pkg => list.some(candidate => candidate.package === pkg));
+        removalSelections[selected] = next;
+        return next;
+      });
     }).catch(e => { if (active) { setBloat([]); setBloatError((e as Error).message); } }).finally(() => { if (active) setBloatLoading(false); });
     return () => { active = false; };
   }, [selected]);
@@ -342,6 +347,11 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
   const launcherOptions = state.catalog.filter(a => a.kind === 'launcher');
   const activeLauncher = launcherOptions.some(a => a.id === launcher) ? launcher : '';
   function toggle(list: string[], set: (v: string[]) => void, id: string) { set(list.includes(id) ? list.filter(x => x !== id) : [...list, id]); }
+  function toggleRemove(id: string) {
+    const next = remove.includes(id) ? remove.filter(x => x !== id) : [...remove, id];
+    removalSelections[selected] = next;
+    setRemove(next);
+  }
   return <>
     <section className="hero compact"><div><h1>Provision a box</h1><p>Backup first, remove reversible bloat, install current FOSS releases, and optionally set a launcher.</p></div></section>
     <section className="grid two">
@@ -368,7 +378,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
       <p className="muted">Queried live from the selected box. User-installed apps, curated factory bloat, and nonessential launchable apps are eligible; Home, Settings, setup, Play Store, and core Google services stay protected.</p>
       {bloatLoading && <p className="muted">Inspecting installed packages…</p>}
       {bloatError && <p className="error">{bloatError}</p>}
-      {!bloatLoading && !bloatError && <div className="bloatgrid">{bloat.map(pkg => <label key={pkg.package} className="check"><input type="checkbox" checked={remove.includes(pkg.package)} onChange={() => toggle(remove, setRemove, pkg.package)} /><span><b>{pkg.label || pkg.package}</b><small>{pkg.kind ? `${pkg.kind} · ` : ''}{pkg.package}</small></span></label>)}</div>}
+      {!bloatLoading && !bloatError && <div className="bloatgrid">{bloat.map(pkg => <label key={pkg.package} className="check"><input type="checkbox" checked={remove.includes(pkg.package)} onChange={() => toggleRemove(pkg.package)} /><span><b>{pkg.label || pkg.package}</b><small>{pkg.kind ? `${pkg.kind} · ` : ''}{pkg.package}</small></span></label>)}</div>}
     </section>
   </>;
 }
