@@ -138,6 +138,10 @@ func pullConfigArtifacts(boxID string, log logger) error {
 	}
 	found := 0
 	seenRemote := map[string]bool{}
+	source := cleanID(strings.NewReplacer(":", "-", ".", "-", "/", "-", "\\", "-").Replace(boxID))
+	if source == "" {
+		source = "box"
+	}
 	for _, dir := range configSearchDirs {
 		for _, name := range adbLs(a, dir) {
 			if !validArtifactExt(name) {
@@ -152,7 +156,8 @@ func pullConfigArtifacts(boxID string, log logger) error {
 			if err := os.MkdirAll(configsDir(appID), 0o700); err != nil {
 				return err
 			}
-			local := filepath.Join(configsDir(appID), cleanArtifactName(name))
+			versionedName := fmt.Sprintf("%s-%s-%s", time.Now().UTC().Format("20060102-150405"), source, cleanArtifactName(name))
+			local := filepath.Join(configsDir(appID), versionedName)
 			log("  pulling %s → %s/%s", remote, appID, filepath.Base(local))
 			if out, err := a.run(5*time.Minute, "pull", remote, local); err != nil {
 				log("  ! pull failed: %v %s", err, strings.TrimSpace(out))
