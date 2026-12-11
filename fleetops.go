@@ -126,7 +126,6 @@ func fleetScreenshot(ip string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, _ = a.sh("input", "keyevent", "KEYCODE_WAKEUP")
 	png, err := a.runBytes(20*time.Second, "exec-out", "screencap", "-p")
 	if err != nil {
 		return nil, err
