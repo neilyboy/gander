@@ -1,0 +1,358 @@
+package main
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/shogo82148/androidbinary/apk"
+)
+
+type ghAsset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+}
+
+type ghRelease struct {
+	Tag    string    `json:"tag_name"`
+	Assets []ghAsset `json:"assets"`
+}
+
+type CatalogStatus struct {
+	CatalogApp
+	Version string `json:"version,omitempty"`
+	Asset   string `json:"asset,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+var releaseCache = struct {
+	sync.Mutex
+	items map[string]ghRelease
+	at    map[string]time.Time
+}{items: map[string]ghRelease{}, at: map[string]time.Time{}}
+
+func catalogAppByID(id string) (CatalogApp, bool) {
+	for _, app := range loadState().Catalog {
+		if app.ID == id {
+			return app, true
+		}
+	}
+	return CatalogApp{}, false
+}
+
+func githubJSON(url string, v any) error {
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("User-Agent", "gander")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := httpc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("GitHub returned %s", resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(v)
+}
+
+func latestGitHubRelease(repo string) (ghRelease, error) {
+	if repo == "" {
+		return ghRelease{}, errors.New("no GitHub repository configured")
+	}
+	releaseCache.Lock()
+	if r, ok := releaseCache.items[repo]; ok && time.Since(releaseCache.at[repo]) < 10*time.Minute {
+		releaseCache.Unlock()
+		return r, nil
+	}
+	releaseCache.Unlock()
+
+	var r ghRelease
+	err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
+	if err != nil || len(r.Assets) == 0 {
+		var all []ghRelease
+		if err2 := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err2 != nil {
+			if err != nil {
+				return r, err
+			}
+			return r, err2
+		}
+		if len(all) == 0 {
+			return r, errors.New("no GitHub releases")
+		}
+		r = all[0]
+	}
+	releaseCache.Lock()
+	releaseCache.items[repo], releaseCache.at[repo] = r, time.Now()
+	releaseCache.Unlock()
+	return r, nil
+}
+
+func latestReleaseForApp(app CatalogApp) (ghRelease, error) {
+	if app.DirectURL != "" {
+		return ghRelease{Tag: "direct", Assets: []ghAsset{{Name: filepath.Base(strings.Split(app.DirectURL, "?")[0]), URL: app.DirectURL}}}, nil
+	}
+	return latestGitHubRelease(app.Repo)
+}
+
+func chooseAPKAsset(assets []ghAsset, abi, preferred string) *ghAsset {
+	var apks []ghAsset
+	for _, a := range assets {
+		if strings.HasSuffix(strings.ToLower(a.Name), ".apk") {
+			apks = append(apks, a)
+		}
+	}
+	if len(apks) == 0 {
+		for _, a := range assets {
+			if strings.HasSuffix(strings.ToLower(a.Name), ".zip") {
+				return &a
+			}
+		}
+		return nil
+	}
+	preferred = strings.ToLower(strings.TrimSpace(preferred))
+	if preferred != "" {
+		var matched []ghAsset
+		for _, a := range apks {
+			if strings.Contains(strings.ToLower(a.Name), preferred) {
+				matched = append(matched, a)
+			}
+		}
+		if len(matched) > 0 {
+			apks = matched
+		}
+	}
+	abi = strings.ToLower(abi)
+	for _, a := range apks {
+		if abi != "" && strings.Contains(strings.ToLower(a.Name), abi) {
+			return &a
+		}
+	}
+	for _, a := range apks {
+		if strings.Contains(strings.ToLower(a.Name), "universal") {
+			return &a
+		}
+	}
+	for _, a := range apks {
+		n := strings.ToLower(a.Name)
+		if !strings.Contains(n, "arm64") && !strings.Contains(n, "armeabi") && !strings.Contains(n, "x86_64") && !strings.Contains(n, "x86") {
+			return &a
+		}
+	}
+	if strings.HasPrefix(abi, "arm64") {
+		for _, a := range apks {
+			if strings.Contains(strings.ToLower(a.Name), "arm64") {
+				return &a
+			}
+		}
+	}
+	sort.SliceStable(apks, func(i, j int) bool { return apks[i].Name < apks[j].Name })
+	return &apks[0]
+}
+
+func catalogStatuses() []CatalogStatus {
+	apps := loadState().Catalog
+	out := make([]CatalogStatus, 0, len(apps))
+	for _, app := range apps {
+		st := CatalogStatus{CatalogApp: app}
+		if app.Enabled {
+			r, err := latestReleaseForApp(app)
+			if err != nil {
+				st.Error = err.Error()
+			} else if asset := chooseAPKAsset(r.Assets, "arm64-v8a", app.AssetMatch); asset == nil {
+				st.Error = "release has no APK asset"
+			} else {
+				st.Version, st.Asset, st.URL = r.Tag, asset.Name, asset.URL
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func downloadFile(url, dir string) (string, error) {
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("User-Agent", "gander")
+	client := &http.Client{Timeout: 10 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("download failed: %s", resp.Status)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name := filepath.Base(strings.Split(url, "?")[0])
+	if name == "." || name == "/" || name == "" {
+		name = "app.apk"
+	}
+	path := filepath.Join(dir, name)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, copyErr := io.Copy(f, io.LimitReader(resp.Body, 512<<20))
+	closeErr := f.Close()
+	if copyErr != nil {
+		return "", copyErr
+	}
+	return path, closeErr
+}
+
+func extractAPKFromZip(path string) (string, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return "", err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if !strings.HasSuffix(strings.ToLower(f.Name), ".apk") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return "", err
+		}
+		outPath := filepath.Join(filepath.Dir(path), filepath.Base(f.Name))
+		out, err := os.OpenFile(outPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, err = io.Copy(out, rc)
+		}
+		rc.Close()
+		if out != nil {
+			_ = out.Close()
+		}
+		if err != nil {
+			return "", err
+		}
+		return outPath, nil
+	}
+	return "", errors.New("zip contains no APK")
+}
+
+func apkPackageName(path string) string {
+	p, err := apk.OpenFile(path)
+	if err != nil {
+		return ""
+	}
+	defer p.Close()
+	return p.PackageName()
+}
+
+func learnPackageName(appID, pkg string) {
+	if pkg == "" {
+		return
+	}
+	_ = mutateState(func(s *AppState) error {
+		for i := range s.Catalog {
+			if s.Catalog[i].ID == appID && s.Catalog[i].PackageName == "" {
+				s.Catalog[i].PackageName = pkg
+			}
+		}
+		return nil
+	})
+}
+
+func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[string]string, error) {
+	installed := map[string]string{}
+	if len(ids) == 0 {
+		return installed, nil
+	}
+	seen := map[string]bool{}
+	expanded := make([]string, 0, len(ids))
+	var addWithDeps func(string) error
+	addWithDeps = func(id string) error {
+		if seen[id] {
+			return nil
+		}
+		seen[id] = true
+		app, ok := catalogAppByID(id)
+		if !ok {
+			return fmt.Errorf("unknown catalog app %q", id)
+		}
+		for _, dep := range app.DependsOn {
+			if err := addWithDeps(dep); err != nil {
+				return err
+			}
+		}
+		expanded = append(expanded, id)
+		return nil
+	}
+	for _, id := range ids {
+		if err := addWithDeps(id); err != nil {
+			return installed, err
+		}
+	}
+	abi, _ := a.sh("getprop", "ro.product.cpu.abi")
+	for _, id := range expanded {
+		app, ok := catalogAppByID(id)
+		if !ok {
+			return installed, fmt.Errorf("unknown catalog app %q", id)
+		}
+		if !app.Enabled {
+			log("  skipping disabled catalog entry %s", app.Name)
+			continue
+		}
+		rel, err := latestReleaseForApp(app)
+		if err != nil {
+			return installed, fmt.Errorf("%s: %v", app.Name, err)
+		}
+		asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
+		if asset == nil {
+			return installed, fmt.Errorf("%s: release %s has no APK", app.Name, rel.Tag)
+		}
+		if dryRun {
+			log("  [dry run] install %s %s (%s)", app.Name, rel.Tag, asset.Name)
+			continue
+		}
+		log("  %s %s: downloading %s", app.Name, rel.Tag, asset.Name)
+		path, err := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
+		if err != nil {
+			return installed, fmt.Errorf("%s download: %v", app.Name, err)
+		}
+		if strings.HasSuffix(strings.ToLower(path), ".zip") {
+			path, err = extractAPKFromZip(path)
+			if err != nil {
+				return installed, fmt.Errorf("%s APK extraction: %v", app.Name, err)
+			}
+		}
+		pkg := app.PackageName
+		if detected := apkPackageName(path); detected != "" {
+			pkg = detected
+			learnPackageName(app.ID, detected)
+		}
+		out, err := a.run(8*time.Minute, "install", "-r", "-g", path)
+		if err != nil || !strings.Contains(out, "Success") {
+			msg := strings.TrimSpace(out)
+			if strings.Contains(msg, "INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
+				msg += " (signature conflict; Gander does not delete existing app data automatically)"
+			}
+			return installed, fmt.Errorf("installing %s failed: %v %s", app.Name, err, msg)
+		}
+		installed[id] = pkg
+		if pkg == "com.mcanalagoz.tvpicker" {
+			if out, err := a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow"); err == nil {
+				log("  + TV File Picker all-files access granted")
+			} else if strings.TrimSpace(out) != "" {
+				log("  ! TV File Picker all-files grant may need manual confirmation: %s", strings.TrimSpace(out))
+			}
+		}
+		log("  + %s installed", app.Name)
+	}
+	return installed, nil
+}

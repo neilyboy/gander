@@ -1,0 +1,14 @@
+services:
+  gander:
+    build: .
+    container_name: gander
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - gander-data:/data
+    environment:
+      GANDER_DATA: /data
+      # GITHUB_TOKEN: github_pat_...
+
+volumes:
+  gander-data:

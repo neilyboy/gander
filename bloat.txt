@@ -1,0 +1,49 @@
+# Packages offered for removal. Removal is `pm uninstall -k --user 0` (per-user, reversible
+# with "Restore" in the setup app or provision/restore-onn.sh). Packages not on the box are skipped.
+# Format: package | description
+# Stock home apps (launcherx/tvlauncher) are never removed by the normal debloat list: Google TV
+# can loop on a setup-recovery screen without them. Google's screensaver/backdrop packages are also
+# deliberately omitted: removing them can make the box sleep immediately and stop waking correctly.
+
+com.spocky.projengmenu | Projectivy Launcher
+com.google.android.tvrecommendations | Home screen recommendations
+com.google.android.leanbacklauncher.recommendations | Leanback recommendations
+com.google.android.katniss | Google Assistant / voice search
+com.google.android.apps.tv.search | Google TV search
+com.google.android.videos | Google Play Movies & TV
+com.google.android.youtube.tv | YouTube
+com.google.android.youtube.tvmusic | YouTube Music
+com.google.android.youtube.tvkids | YouTube Kids
+com.google.android.play.games | Google Play Games
+com.google.android.apps.mediashell.ambient | Cast ambient
+com.google.android.feedback | Google feedback
+com.netflix.ninja | Netflix
+com.disney.disneyplus | Disney+
+com.amazon.amazonvideo.livingroom | Prime Video
+com.hulu.livingroomplus | Hulu
+com.cbs.ott | Paramount+
+com.apple.atve.androidtv.appletv | Apple TV
+com.wbd.stream | Max
+com.hbo.hbonow | HBO Max (legacy)
+com.peacocktv.peacockandroid | Peacock
+com.spotify.tv.android | Spotify
+com.plexapp.android | Plex
+tv.pluto.android | Pluto TV
+com.tubitv | Tubi
+com.walmart.otto | Walmart / Onn promo app
+com.sling | Sling TV
+com.google.android.apps.tv.freeplay | Google TV free channels
+com.google.android.youtube.tvunplugged | YouTube TV
+com.haystack.android | Haystack News
+com.instagram.airwave | Instagram promo/app installer
+com.netflix.tokenmanager | Netflix device token helper
+com.onn.tv.setup.customization | Onn/Walmart setup customization and telemetry
+com.android.adservices.api | Android ad services
+com.android.ondevicepersonalization.services | Android on-device personalization
+com.android.federatedcompute.services | Android federated compute / personalization
+com.android.tv.feedbackconsent | Android TV feedback and telemetry consent
+com.google.android.partnersetup | Google partner setup
+com.android.printspooler | Print spooler
+com.google.android.apps.mediashell | Chromecast built-in / Google Cast
+com.google.android.apps.photos | Google Photos
+com.android.chrome | Chrome browser

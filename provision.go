@@ -1,0 +1,287 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type BoxInfo struct {
+	Target    string     `json:"target"`
+	Name      string     `json:"name,omitempty"`
+	Model     string     `json:"model"`
+	Maker     string     `json:"maker"`
+	Android   string     `json:"android"`
+	SDK       string     `json:"sdk"`
+	Serial    string     `json:"serial"`
+	ABI       string     `json:"abi,omitempty"`
+	SetupDone bool       `json:"setupDone"`
+	Removable []bloatPkg `json:"removable"`
+	UserApps  []string   `json:"userApps"`
+	HasBackup bool       `json:"hasBackup"`
+	PlayStore bool       `json:"playStore"`
+	Family    string     `json:"family"`
+	Known     bool       `json:"known"`
+	Homes     []string   `json:"homes"`
+}
+
+func knownDevice(maker, model string) bool {
+	return strings.Contains(strings.ToLower(maker+" "+model), "onn")
+}
+
+func homeApps(a ADB) []string {
+	out, _ := a.sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+	seen := map[string]bool{}
+	var homes []string
+	for _, l := range strings.Split(out, "\n") {
+		l = strings.TrimSpace(l)
+		if i := strings.Index(l, "/"); i > 0 && !strings.Contains(l, " ") {
+			if p := l[:i]; !seen[p] {
+				seen[p] = true
+				homes = append(homes, p)
+			}
+		}
+	}
+	return homes
+}
+
+func inspect(a ADB) (BoxInfo, error) {
+	prop := func(k string) string { v, _ := a.sh("getprop", k); return v }
+	info := BoxInfo{Target: a.target, Name: deviceName(a), Model: prop("ro.product.model"), Maker: prop("ro.product.manufacturer"), Android: prop("ro.build.version.release"), SDK: prop("ro.build.version.sdk"), Serial: prop("ro.serialno"), ABI: prop("ro.product.cpu.abi")}
+	sc, _ := a.sh("settings", "get", "secure", "user_setup_complete")
+	info.SetupDone = sc == "1"
+	pkgs, err := packages(a, "")
+	if err != nil {
+		return info, err
+	}
+	for _, b := range bloatList() {
+		if pkgs[b.Package] {
+			info.Removable = append(info.Removable, b)
+		}
+	}
+	info.PlayStore = pkgs["com.android.vending"]
+	switch {
+	case pkgs["com.google.android.apps.tv.launcherx"]:
+		info.Family = "Google TV"
+	case pkgs["com.google.android.tvlauncher"] || pkgs["com.google.android.leanbacklauncher"]:
+		info.Family = "Android TV"
+	case pkgs["com.amazon.tv.launcher"]:
+		info.Family = "Fire TV"
+	default:
+		info.Family = "Android"
+	}
+	info.Known = knownDevice(info.Maker, info.Model)
+	info.Homes = homeApps(a)
+	user, _ := packages(a, "-3")
+	for p := range user {
+		info.UserApps = append(info.UserApps, p)
+	}
+	sort.Strings(info.UserApps)
+	info.HasBackup = latestBackup(info.Serial) != ""
+	return info, nil
+}
+
+func packages(a ADB, flag string) (map[string]bool, error) {
+	args := []string{"pm", "list", "packages"}
+	if flag != "" {
+		args = append(args, flag)
+	}
+	out, err := a.sh(args...)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]bool{}
+	for _, l := range strings.Split(out, "\n") {
+		if p := strings.TrimPrefix(strings.TrimSpace(l), "package:"); p != "" {
+			m[p] = true
+		}
+	}
+	return m, nil
+}
+
+type ProvisionOpts struct {
+	IP              string   `json:"ip"`
+	DryRun          bool     `json:"dryRun"`
+	Remove          []string `json:"remove"`
+	RemovePlayStore bool     `json:"removePlayStore"`
+	Reboot          bool     `json:"reboot"`
+	InstallApps     []string `json:"installApps"`
+	SetLauncher     string   `json:"setLauncher,omitempty"`
+	AllowWiFiReset  bool     `json:"allowWiFiReset"`
+}
+
+type logger func(format string, args ...any)
+
+func provision(o ProvisionOpts, log logger) error {
+	log("==> Connecting to %s", normalizeTarget(o.IP))
+	a, err := connect(o.IP, func(m string) { log("  %s", m) })
+	if err != nil {
+		return err
+	}
+	info, err := inspect(a)
+	if err != nil {
+		return err
+	}
+	log("  %s %s, Android %s (SDK %s), serial %s", info.Maker, info.Model, info.Android, info.SDK, info.Serial)
+	if !info.SetupDone {
+		return errors.New("finish the box's on-screen setup (Wi-Fi + Google sign-in or skip) first")
+	}
+	do := func(desc string, args ...string) error {
+		if o.DryRun {
+			log("  [dry run] %s", desc)
+			return nil
+		}
+		out, err := a.sh(args...)
+		if err != nil {
+			return fmt.Errorf("%s: %v", desc, err)
+		}
+		if strings.Contains(out, "Failure") || strings.Contains(out, "Error") {
+			return fmt.Errorf("%s: %s", desc, out)
+		}
+		return nil
+	}
+
+	log("==> Backing up the package list")
+	b, err := backup(a, info.Serial)
+	if err != nil {
+		return err
+	}
+	log("  saved %s", b)
+
+	log("==> Removing apps (per-user, reversible)")
+	remove := append([]string{}, o.Remove...)
+	if o.RemovePlayStore {
+		remove = append(remove, "com.android.vending")
+	}
+	allowed := map[string]bool{"com.android.vending": true}
+	for _, b := range bloatList() {
+		allowed[b.Package] = true
+	}
+	userPkgs, _ := packages(a, "-3")
+	for p := range userPkgs {
+		allowed[p] = true
+	}
+	for _, p := range append(append([]string{}, neverRemove...), info.Homes...) {
+		allowed[p] = false
+	}
+	present, _ := packages(a, "")
+	for _, p := range remove {
+		if !allowed[p] || !present[p] {
+			continue
+		}
+		if err := do("remove "+p, "pm", "uninstall", "-k", "--user", "0", p); err != nil {
+			if err2 := do("disable "+p, "pm", "disable-user", "--user", "0", p); err2 != nil {
+				log("  ! could not remove %s", p)
+				continue
+			}
+		}
+		log("  - %s", p)
+	}
+
+	if len(o.InstallApps) > 0 {
+		log("==> Installing optional apps from their latest managed release sources")
+		installed, err := installCatalogApps(a, o.InstallApps, o.DryRun, log)
+		if err != nil {
+			return err
+		}
+		if installed["qlauncher"] != "" && !o.DryRun {
+			if err := prepareQLauncher(a, installed["qlauncher"], do, log); err != nil {
+				log("  ! QLauncher first-run preparation did not finish: %v", err)
+			}
+		}
+		if o.SetLauncher != "" {
+			pkg := installed[o.SetLauncher]
+			if pkg == "" {
+				if app, ok := catalogAppByID(o.SetLauncher); ok {
+					pkg = app.PackageName
+				}
+			}
+			if pkg == "" {
+				return fmt.Errorf("launcher %s is not installed or its package is unknown", o.SetLauncher)
+			}
+			log("==> Making %s the home screen", o.SetLauncher)
+			if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
+				return err
+			}
+		}
+	}
+
+	if o.Reboot && !o.DryRun {
+		log("==> Waiting 15 seconds so Android saves package state")
+		time.Sleep(15 * time.Second)
+		log("==> Rebooting")
+		_, _ = a.run(20*time.Second, "reboot")
+	}
+	log("Done.")
+	return nil
+}
+
+func backupDir() string { return filepath.Join(dataDir, "backups") }
+
+func backup(a ADB, serial string) (string, error) {
+	_ = os.MkdirAll(backupDir(), 0o700)
+	if serial == "" {
+		serial = strings.NewReplacer(":", "_", ".", "_").Replace(a.target)
+	}
+	name := fmt.Sprintf("%s-%s.packages.txt", serial, time.Now().Format("20060102-150405"))
+	out, err := a.sh("pm", "list", "packages")
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(backupDir(), name)
+	return p, os.WriteFile(p, []byte(out+"\n"), 0o600)
+}
+
+// latestBackup returns the first backup for a box: its state before the first debloat.
+func latestBackup(serial string) string {
+	if serial == "" {
+		return ""
+	}
+	m, _ := filepath.Glob(filepath.Join(backupDir(), serial+"-*.packages.txt"))
+	if len(m) == 0 {
+		return ""
+	}
+	sort.Strings(m)
+	return m[0]
+}
+
+func restore(ip string, log logger) error {
+	a, err := connect(ip, func(m string) { log("  %s", m) })
+	if err != nil {
+		return err
+	}
+	serial, _ := a.sh("getprop", "ro.serialno")
+	b := latestBackup(serial)
+	if b == "" {
+		return errors.New("no backup found for this box on this computer")
+	}
+	log("==> Restoring from %s", filepath.Base(b))
+	data, _ := os.ReadFile(b)
+	now, _ := packages(a, "")
+	for _, l := range strings.Split(string(data), "\n") {
+		p := strings.TrimPrefix(strings.TrimSpace(l), "package:")
+		if p == "" || now[p] {
+			continue
+		}
+		if _, err := a.sh("cmd", "package", "install-existing", "--user", "0", p); err == nil {
+			log("  + %s", p)
+		}
+	}
+	disabled, _ := packages(a, "-d")
+	for p := range disabled {
+		if strings.Contains(string(data), "package:"+p+"\n") {
+			_, _ = a.sh("pm", "enable", p)
+			log("  enabled %s", p)
+		}
+	}
+	log("Done. Pick a home screen with the Home button if asked; reboot the box to finish.")
+	return nil
+}
+
+// Google TV loops on a setup-recovery screen without its stock home, so these always stay.
+var stockHomes = []string{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"}
+var neverRemove = append([]string{"com.google.android.tungsten.setupwraith", "com.android.tv.settings"}, stockHomes...)
