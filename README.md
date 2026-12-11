@@ -55,6 +55,16 @@ volumes:
 
 Host networking is recommended because ADB mDNS discovery and wireless-debugging connections are LAN-oriented. If you prefer port mapping, publish port `8780` and understand that mDNS discovery may not work inside the container.
 
+The container stores generated ADB keys under `/data` so they survive restarts. To reuse keys already authorized on your boxes, mount them read-only and point adb at them, ensuring the container user can read the private key:
+
+```yaml
+    volumes:
+      - gander-data:/data
+      - /path/to/adb-keys:/adb-keys:ro
+    environment:
+      - ADB_VENDOR_KEYS=/adb-keys/adbkey
+```
+
 ### Build and run locally
 
 Requirements: Go 1.22+ and Node.js 20+.
