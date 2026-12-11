@@ -308,6 +308,17 @@ func installedVersionCode(a ADB, pkg string) int64 {
 	return parseInstalledVersionCode(out)
 }
 
+func grantTVFilePickerAccess(a ADB, pkg string, log logger) {
+	if pkg != "com.mcanalagoz.tvpicker" {
+		return
+	}
+	if out, err := a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow"); err == nil {
+		log("  + TV File Picker all-files access granted")
+	} else if strings.TrimSpace(out) != "" {
+		log("  ! TV File Picker all-files grant may need manual confirmation: %s", strings.TrimSpace(out))
+	}
+}
+
 func learnPackageName(appID, pkg string) {
 	if pkg == "" {
 		return
@@ -404,6 +415,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			installedVersion := installedVersionCode(a, pkg)
 			if newVersion > 0 && installedVersion >= newVersion {
 				log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
+				grantTVFilePickerAccess(a, pkg, log)
 				installed[id] = pkg
 				continue
 			}
@@ -419,13 +431,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			continue
 		}
 		installed[id] = pkg
-		if pkg == "com.mcanalagoz.tvpicker" {
-			if out, err := a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow"); err == nil {
-				log("  + TV File Picker all-files access granted")
-			} else if strings.TrimSpace(out) != "" {
-				log("  ! TV File Picker all-files grant may need manual confirmation: %s", strings.TrimSpace(out))
-			}
-		}
+		grantTVFilePickerAccess(a, pkg, log)
 		log("  + %s installed", app.Name)
 	}
 	if len(failures) > 0 {
