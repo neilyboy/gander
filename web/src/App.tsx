@@ -304,7 +304,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   }
 }
 
-type ProvisionPlan = { remove?: string[]; apps?: string[]; launcher?: string; dryRun?: boolean; reboot?: boolean; wifiReset?: boolean };
+type ProvisionPlan = { remove?: string[]; apps?: string[]; launcher?: string; dryRun?: boolean; reboot?: boolean };
 const provisionPlanKey = 'gander-provision-plan';
 function loadProvisionPlan(): ProvisionPlan {
   try { return JSON.parse(sessionStorage.getItem(provisionPlanKey) || '{}') as ProvisionPlan; } catch { return {}; }
@@ -318,11 +318,14 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
   const [launcher, setLauncher] = useState(initialPlan.launcher ?? 'qlauncher');
   const [dryRun, setDryRun] = useState(initialPlan.dryRun ?? true);
   const [reboot, setReboot] = useState(initialPlan.reboot ?? false);
-  const [wifiReset, setWifiReset] = useState(initialPlan.wifiReset ?? false);
+  const [wifiReset, setWifiReset] = useState(false);
   useEffect(() => { api<BloatPkg[]>('/api/bloat').then(setBloat).catch(() => { }); }, []);
+  useEffect(() => { setWifiReset(false); }, [selected]);
   useEffect(() => {
-    try { sessionStorage.setItem(provisionPlanKey, JSON.stringify({ remove, apps, launcher, dryRun, reboot, wifiReset })); } catch { }
-  }, [remove, apps, launcher, dryRun, reboot, wifiReset]);
+    try { sessionStorage.setItem(provisionPlanKey, JSON.stringify({ remove, apps, launcher, dryRun, reboot })); } catch { }
+  }, [remove, apps, launcher, dryRun, reboot]);
+  const launcherOptions = state.catalog.filter(a => a.kind === 'launcher');
+  const activeLauncher = launcherOptions.some(a => a.id === launcher) ? launcher : '';
   function toggle(list: string[], set: (v: string[]) => void, id: string) { set(list.includes(id) ? list.filter(x => x !== id) : [...list, id]); }
   return <>
     <section className="hero compact"><div><h1>Provision a box</h1><p>Backup first, remove reversible bloat, install current FOSS releases, and optionally set a launcher.</p></div></section>
@@ -334,7 +337,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
         <label className="check"><input type="checkbox" checked={reboot} onChange={e => setReboot(e.target.checked)} /> Reboot when finished</label>
         <label className="check danger-text"><input type="checkbox" checked={wifiReset} onChange={e => setWifiReset(e.target.checked)} /> Allow risky stock Home fallback even if Wi-Fi may be reset</label>
         <div className="buttonrow">
-          <button className="primary" disabled={!selected} onClick={() => runOp('/api/provision', { ip: selected, dryRun, remove, reboot, installApps: apps, setLauncher: launcher, allowWiFiReset: wifiReset })}>Run provisioning</button>
+          <button className="primary" disabled={!selected} onClick={() => runOp('/api/provision', { ip: selected, dryRun, remove, reboot, installApps: apps, setLauncher: activeLauncher, allowWiFiReset: wifiReset })}>Run provisioning</button>
           <button className="ghost" disabled={!selected} onClick={() => confirm('Restore packages from first backup?') && runOp('/api/restore', { box: selected })}>Restore package backup</button>
         </div>
         <p className="muted">System apps are removed for user 0 where possible and can usually be restored. Stock Home, Settings, and setup recovery remain protected.</p>
@@ -342,7 +345,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
       <div className="card">
         <h2>Apps to install</h2>
         <div className="applist">{state.catalog.filter(a => a.enabled).map(app => <label key={app.id} className="check"><input type="checkbox" checked={apps.includes(app.id)} onChange={() => toggle(apps, setApps, app.id)} /><span><b>{app.name}</b><small>{app.kind} · {app.license || 'license unknown'}</small></span></label>)}</div>
-        <label>Launcher to activate<select value={launcher} onChange={e => setLauncher(e.target.value)}><option value="">Do not change launcher</option>{state.catalog.filter(a => a.kind === 'launcher').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label>Launcher to activate<select value={activeLauncher} onChange={e => setLauncher(e.target.value)}><option value="">Do not change launcher</option>{launcherOptions.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
       </div>
     </section>
     <section className="card">
