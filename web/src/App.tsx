@@ -480,6 +480,13 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
     await load();
     notify('Config uploaded');
   }
+  const folderOptions: Array<{ id: string; label: string }> = [];
+  const addFolder = (id: string, label: string) => {
+    if (id && !folderOptions.some(option => option.id === id)) folderOptions.push({ id, label });
+  };
+  addFolder('misc', 'misc');
+  state.catalog.forEach(appEntry => addFolder(appEntry.id, appEntry.name));
+  (state.configAdapters || []).forEach(adapter => addFolder(adapter.appId, `${adapter.name} (${adapter.appId})`));
   return <>
     <section className="hero compact"><div><h1>Config library</h1><p>Versioned local storage for launcher and app backups, with capture/stage/push workflows.</p></div></section>
     <section className="grid two">
@@ -487,7 +494,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
         <h2>Library actions</h2>
         <div className="buttonrow"><button disabled={!selected} onClick={() => runOp('/api/configs/pull', { box: selected })}>Pull supported exports from selected box</button>{(state.configAdapters || []).some(a => a.enabled && a.automation === 'qlauncher') && <button disabled={!selected} onClick={() => runOp('/api/configs/qlauncher/capture', { box: selected })}>Capture QLauncher layout</button>}</div>
         <hr />
-        <label>App/folder<select value={app} onChange={e => setApp(e.target.value)}><option value="misc">misc</option>{state.catalog.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        <label>App/folder<select value={app} onChange={e => setApp(e.target.value)}>{folderOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
         <label>Upload config/input file<input key={fileKey} type="file" onChange={e => setFile(e.target.files?.[0] || null)} /></label>
         <button onClick={upload} disabled={!file}>Upload to library</button>
       </div>
