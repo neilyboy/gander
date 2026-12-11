@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"sync"
@@ -39,6 +40,38 @@ func (a ADB) runBytes(timeout time.Duration, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func (a ADB) runBytesLimited(timeout time.Duration, limit int64, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	full := args
+	if a.target != "" {
+		full = append([]string{"-s", a.target}, args...)
+	}
+	cmd := exec.CommandContext(ctx, a.path, full...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	n, copyErr := io.Copy(&buf, io.LimitReader(stdout, limit+1))
+	if n > limit {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("command output exceeded %d bytes", limit)
+	}
+	waitErr := cmd.Wait()
+	if copyErr != nil {
+		return nil, copyErr
+	}
+	if waitErr != nil {
+		return nil, waitErr
+	}
+	return buf.Bytes(), nil
 }
 
 func shellFirst(a ADB, command string) string {

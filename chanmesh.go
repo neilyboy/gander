@@ -272,7 +272,7 @@ func installedPackageAPKHash(a ADB, pkg string) (string, error) {
 	if apkPath == "" {
 		return "", errors.New("package has no installed APK path")
 	}
-	raw, err := a.runBytes(2*time.Minute, "exec-out", "cat", apkPath)
+	raw, err := a.runBytesLimited(2*time.Minute, 128<<20, "exec-out", "cat", apkPath)
 	if err != nil {
 		return "", err
 	}
