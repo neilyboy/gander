@@ -120,11 +120,11 @@ func forceHome(a ADB, pkg string, do func(string, ...string) error, allowWiFiRes
 	if !present[launcherx] {
 		return fmt.Errorf("Android still resolves Home to %s instead of %s", resolvedHomePackage(a), pkg)
 	}
+	if !allowWiFiReset {
+		return errors.New("stock Home fallback requires explicit consent because it can leave the box without the stock launcher or reset setup-owned Wi-Fi")
+	}
 	wifi, _ := a.sh("dumpsys", "wifi")
 	if present[setupwraith] && strings.Contains(wifi, "cname="+setupwraith) {
-		if !allowWiFiReset {
-			return errors.New("stock setup package owns the saved Wi-Fi network; forcing a launcher can delete that network once, so Android must be reconnected manually before remote access returns (enable explicit Wi-Fi reset consent to proceed)")
-		}
 		log("  ! Wi-Fi is owned by the stock setup package; expect the saved network to disappear once. Reconnect Wi-Fi manually when the launcher appears.")
 	}
 	if present[setupwraith] {
