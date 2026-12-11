@@ -375,17 +375,54 @@ func backupAPKDir(packageBackupPath string) string {
 	return strings.TrimSuffix(packageBackupPath, ".packages.txt") + ".apks"
 }
 
-func packageAPKPaths(a ADB, pkg string) ([]string, error) {
-	out, err := a.sh("pm", "path", pkg)
+func packageUserIDs(a ADB) []string {
+	out, err := a.sh("pm", "list", "users")
 	if err != nil {
-		return nil, err
+		return []string{"0"}
 	}
-	var paths []string
+	ids := []string{}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if path := strings.TrimPrefix(line, "package:"); path != line && strings.HasSuffix(strings.ToLower(path), ".apk") {
-			paths = append(paths, path)
+		start := strings.Index(line, "UserInfo{")
+		if start < 0 {
+			continue
 		}
+		rest := line[start+len("UserInfo{"):]
+		end := strings.IndexByte(rest, ':')
+		if end <= 0 {
+			continue
+		}
+		ids = append(ids, rest[:end])
+	}
+	if len(ids) == 0 {
+		ids = []string{"0"}
+	}
+	return ids
+}
+
+func packageAPKPaths(a ADB, pkg string) ([]string, error) {
+	seen := map[string]bool{}
+	paths := []string{}
+	var lastErr error
+	for _, userID := range packageUserIDs(a) {
+		out, err := a.sh("pm", "path", "--user", userID, pkg)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		for _, line := range strings.Split(out, "\n") {
+			line = strings.TrimSpace(line)
+			if path := strings.TrimPrefix(line, "package:"); path != line && strings.HasSuffix(strings.ToLower(path), ".apk") && !seen[path] {
+				seen[path] = true
+				paths = append(paths, path)
+			}
+		}
+		if len(paths) > 0 {
+			break
+		}
+	}
+	if len(paths) == 0 && lastErr != nil {
+		return nil, lastErr
 	}
 	return paths, nil
 }
