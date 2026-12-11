@@ -316,7 +316,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
   const [bloat, setBloat] = useState<BloatPkg[]>([]);
   const [bloatLoading, setBloatLoading] = useState(false);
   const [bloatError, setBloatError] = useState('');
-  const [remove, setRemove] = useState<string[]>(initialPlan.remove || []);
+  const [remove, setRemove] = useState<string[]>([]);
   const [apps, setApps] = useState<string[]>(initialPlan.apps || ['qlauncher']);
   const [launcher, setLauncher] = useState(initialPlan.launcher ?? 'qlauncher');
   const [dryRun, setDryRun] = useState(initialPlan.dryRun ?? true);
@@ -327,6 +327,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
     let active = true;
     setBloatLoading(true);
     setBloatError('');
+    setRemove([]);
     api<BloatPkg[]>(`/api/boxes/debloat?box=${encodeURIComponent(selected)}`).then(list => {
       if (!active) return;
       setBloat(list);
