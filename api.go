@@ -370,7 +370,7 @@ func registerAPI(mux *http.ServeMux) {
 			if err != nil {
 				return err
 			}
-			installed, installErr := installCatalogApps(a, body.Apps, body.DryRun, log)
+			installed, installErr := installCatalogApps(a, body.Apps, body.DryRun, true, log)
 			if body.DryRun {
 				return installErr
 			}

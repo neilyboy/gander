@@ -185,7 +185,7 @@ func provision(o ProvisionOpts, log logger) error {
 	problems := []string{}
 	if len(o.InstallApps) > 0 {
 		log("==> Installing optional apps from their latest managed release sources")
-		installed, err := installCatalogApps(a, o.InstallApps, o.DryRun, log)
+		installed, err := installCatalogApps(a, o.InstallApps, o.DryRun, true, log)
 		if err != nil {
 			problems = append(problems, err.Error())
 			log("  ! continuing the rest of provisioning despite app-install errors")

@@ -379,7 +379,7 @@ func learnPackageName(appID, pkg string) {
 	})
 }
 
-func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[string]string, error) {
+func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log logger) (map[string]string, error) {
 	installed := map[string]string{}
 	if len(ids) == 0 {
 		return installed, nil
@@ -469,7 +469,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 						installed[id] = pkg
 						continue
 					}
-					if id != "tumbletv" {
+					if id != "tumbletv" && !forceBuild {
 						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
 						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
