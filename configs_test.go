@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -138,5 +139,23 @@ func TestLoadStateMigratesLegacyIntegrationsAndAdapters(t *testing.T) {
 		if app.ID == "qlauncher" && app.SetupAutomation != "qlauncher" {
 			t.Fatalf("legacy QLauncher automation not migrated: %#v", app)
 		}
+	}
+}
+
+func TestSaveArtifactDoesNotClobberTmpNamedLibraryFile(t *testing.T) {
+	withTestState(t, defaultState())
+	if err := os.MkdirAll(configsDir("misc"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(configsDir("misc"), "settings.json.tmp")
+	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveArtifact("misc", "settings.json", strings.NewReader("new")); err != nil {
+		t.Fatalf("save artifact: %v", err)
+	}
+	raw, err := os.ReadFile(existing)
+	if err != nil || string(raw) != "keep" {
+		t.Fatalf("tmp-named artifact changed: %q %v", raw, err)
 	}
 }

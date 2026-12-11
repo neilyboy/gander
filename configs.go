@@ -212,11 +212,11 @@ func saveArtifact(appID, name string, r io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-"+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	_, copyErr := io.Copy(f, io.LimitReader(r, 128<<20))
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil {
