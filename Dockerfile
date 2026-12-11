@@ -15,7 +15,7 @@ COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/gander .
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 gander
+RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 gander && mkdir -p /data && chown gander:gander /data
 COPY --from=backend /out/gander /usr/local/bin/gander
 USER gander
 EXPOSE 8780
