@@ -206,7 +206,8 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
     } catch (e) { notify((e as Error).message); }
   }
   async function updateBox(box: BoxRecord, patch: Partial<BoxRecord>) {
-    await api('/api/boxes/update', { ...box, ...patch });
+    const { chanmeshUser: _chanmeshUser, ...editable } = box;
+    await api('/api/boxes/update', { ...editable, ...patch });
     await loadState();
   }
   const selDetail = details[selected];

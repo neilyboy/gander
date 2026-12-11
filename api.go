@@ -162,7 +162,14 @@ func registerAPI(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /api/boxes/update", func(w http.ResponseWriter, r *http.Request) {
-		var rec BoxRecord
+		var rec struct {
+			ID           string   `json:"id"`
+			Name         string   `json:"name"`
+			Group        string   `json:"group"`
+			Notes        string   `json:"notes"`
+			DesiredApps  []string `json:"desiredApps"`
+			ChanMeshUser *string  `json:"chanmeshUser"`
+		}
 		if err := decodeBody(r, &rec); err != nil {
 			writeErr(w, err)
 			return
@@ -178,7 +185,9 @@ func registerAPI(mux *http.ServeMux) {
 					s.Boxes[i].Group = rec.Group
 					s.Boxes[i].Notes = rec.Notes
 					s.Boxes[i].DesiredApps = rec.DesiredApps
-					s.Boxes[i].ChanMeshUser = rec.ChanMeshUser
+					if rec.ChanMeshUser != nil {
+						s.Boxes[i].ChanMeshUser = *rec.ChanMeshUser
+					}
 					s.Boxes[i].UpdatedAt = time.Now().UnixMilli()
 					return nil
 				}
