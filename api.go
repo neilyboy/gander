@@ -109,6 +109,24 @@ func registerAPI(mux *http.ServeMux) {
 		writeJSON(w, s)
 	})
 	mux.HandleFunc("GET /api/bloat", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, bloatList()) })
+	mux.HandleFunc("GET /api/boxes/debloat", func(w http.ResponseWriter, r *http.Request) {
+		box := r.URL.Query().Get("box")
+		if box == "" {
+			writeErr(w, errors.New("box is required"))
+			return
+		}
+		a, err := connect(box, func(string) {})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		info, err := inspect(a)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, info.Debloat)
+	})
 	mux.HandleFunc("GET /api/adb/discovered", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, discoverADB("")) })
 	mux.HandleFunc("GET /api/operations", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, listOperations()) })
 	mux.HandleFunc("GET /api/operation", func(w http.ResponseWriter, r *http.Request) {

@@ -103,6 +103,7 @@ func lanIP(listen string) string {
 type bloatPkg struct {
 	Package string `json:"package"`
 	Label   string `json:"label"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 func bloatList() []bloatPkg {
@@ -113,7 +114,7 @@ func bloatList() []bloatPkg {
 			continue
 		}
 		pkg, label, _ := strings.Cut(line, "|")
-		out = append(out, bloatPkg{strings.TrimSpace(pkg), strings.TrimSpace(label)})
+		out = append(out, bloatPkg{Package: strings.TrimSpace(pkg), Label: strings.TrimSpace(label)})
 	}
 	return out
 }

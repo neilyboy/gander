@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ type BoxInfo struct {
 	ABI       string     `json:"abi,omitempty"`
 	SetupDone bool       `json:"setupDone"`
 	Removable []bloatPkg `json:"removable"`
+	Debloat   []bloatPkg `json:"debloat"`
 	UserApps  []string   `json:"userApps"`
 	HasBackup bool       `json:"hasBackup"`
 	PlayStore bool       `json:"playStore"`
@@ -81,8 +83,92 @@ func inspect(a ADB) (BoxInfo, error) {
 		info.UserApps = append(info.UserApps, p)
 	}
 	sort.Strings(info.UserApps)
+	info.Debloat = debloatCandidateList(pkgs, user, launchablePackages(a), info.Homes)
 	info.HasBackup = latestBackup(info.Serial) != ""
 	return info, nil
+}
+
+func launchablePackages(a ADB) map[string]bool {
+	out := map[string]bool{}
+	for _, category := range []string{"android.intent.category.LEANBACK_LAUNCHER", "android.intent.category.LAUNCHER"} {
+		text, _ := a.sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", category)
+		for _, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if i := strings.Index(line, "/"); i > 0 && !strings.Contains(line, " ") {
+				out[line[:i]] = true
+			}
+		}
+	}
+	return out
+}
+
+func displayPackageLabel(pkg string) string {
+	for _, b := range bloatList() {
+		if b.Package == pkg && b.Label != "" {
+			return b.Label
+		}
+	}
+	for _, app := range loadState().Catalog {
+		if app.PackageName == pkg && app.Name != "" {
+			return app.Name
+		}
+	}
+	part := pkg
+	if i := strings.LastIndex(part, "."); i >= 0 {
+		part = part[i+1:]
+	}
+	part = strings.Trim(part, ".")
+	if part == "" {
+		return pkg
+	}
+	return strings.ToUpper(part[:1]) + part[1:]
+}
+
+func protectedDebloatPackage(pkg string, homes []string) bool {
+	if slices.Contains(neverRemove, pkg) || slices.Contains(homes, pkg) {
+		return true
+	}
+	switch pkg {
+	case "com.android.vending", "com.google.android.katniss", "com.google.android.gms", "com.google.android.gsf":
+		return true
+	}
+	return false
+}
+
+func debloatCandidateList(all, user, launchable map[string]bool, homes []string) []bloatPkg {
+	byPackage := map[string]bloatPkg{}
+	add := func(pkg, kind string) {
+		if !all[pkg] || protectedDebloatPackage(pkg, homes) {
+			return
+		}
+		cur := byPackage[pkg]
+		if cur.Package == "" {
+			byPackage[pkg] = bloatPkg{Package: pkg, Label: displayPackageLabel(pkg), Kind: kind}
+		} else if cur.Kind == "Launchable system app" && kind != "Launchable system app" {
+			cur.Kind = kind
+			byPackage[pkg] = cur
+		}
+	}
+	for _, b := range bloatList() {
+		add(b.Package, "Curated factory bloat")
+	}
+	for pkg := range user {
+		add(pkg, "Installed app")
+	}
+	for pkg := range launchable {
+		add(pkg, "Launchable system app")
+	}
+	out := make([]bloatPkg, 0, len(byPackage))
+	for _, candidate := range byPackage {
+		out = append(out, candidate)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label)
+	})
+	return out
 }
 
 func packages(a ADB, flag string) (map[string]bool, error) {
@@ -158,7 +244,7 @@ func provision(o ProvisionOpts, log logger) error {
 		remove = append(remove, "com.android.vending")
 	}
 	allowed := map[string]bool{"com.android.vending": true}
-	for _, b := range bloatList() {
+	for _, b := range info.Debloat {
 		allowed[b.Package] = true
 	}
 	userPkgs, _ := packages(a, "-3")

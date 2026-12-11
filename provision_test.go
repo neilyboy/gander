@@ -30,3 +30,32 @@ func TestPackageCommandFailed(t *testing.T) {
 		t.Fatal("successful install-existing output was detected as failure")
 	}
 }
+
+func TestDebloatCandidatesAreLiveAndConservative(t *testing.T) {
+	all := map[string]bool{
+		"com.example.user": true, "com.netflix.ninja": true, "com.factory.game": true,
+		"com.android.vending": true, "com.android.tv.settings": true, "com.google.android.apps.tv.launcherx": true,
+		"com.core.system": true,
+	}
+	user := map[string]bool{"com.example.user": true}
+	launchable := map[string]bool{
+		"com.example.user": true, "com.netflix.ninja": true, "com.factory.game": true,
+		"com.android.vending": true, "com.android.tv.settings": true, "com.google.android.apps.tv.launcherx": true,
+	}
+	got := debloatCandidateList(all, user, launchable, []string{"com.google.android.apps.tv.launcherx"})
+	seen := map[string]string{}
+	for _, candidate := range got {
+		seen[candidate.Package] = candidate.Kind
+	}
+	if seen["com.example.user"] != "Installed app" {
+		t.Fatalf("user app missing or misclassified: %#v", got)
+	}
+	if seen["com.netflix.ninja"] != "Curated factory bloat" || seen["com.factory.game"] != "Launchable system app" {
+		t.Fatalf("factory candidates missing or misclassified: %#v", got)
+	}
+	for _, blocked := range []string{"com.android.vending", "com.android.tv.settings", "com.google.android.apps.tv.launcherx", "com.core.system"} {
+		if seen[blocked] != "" {
+			t.Fatalf("protected/nonessential package %s was offered: %#v", blocked, got)
+		}
+	}
+}

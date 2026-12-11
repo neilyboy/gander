@@ -17,7 +17,7 @@ type FleetDetails = {
   wifiSignal?: string; ipAddress?: string; internetReachable?: boolean; group?: string; abi?: string; checkedAt?: number;
 };
 type Operation = { id: string; kind: string; status: string; error?: string; createdAt: number; finishedAt?: number; logs: string[] };
-type BloatPkg = { package: string; label: string };
+type BloatPkg = { package: string; label: string; kind?: string };
 type ConfigArtifact = { app: string; name: string; size: number; modified: string };
 type Discovered = { name: string; service: string; address: string; ip: string; port: string };
 
@@ -314,13 +314,26 @@ function loadProvisionPlan(): ProvisionPlan {
 function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppState; selected: string; setSelected: (s: string) => void; runOp: (path: string, body: any) => Promise<void> }) {
   const [initialPlan] = useState(loadProvisionPlan);
   const [bloat, setBloat] = useState<BloatPkg[]>([]);
+  const [bloatLoading, setBloatLoading] = useState(false);
+  const [bloatError, setBloatError] = useState('');
   const [remove, setRemove] = useState<string[]>(initialPlan.remove || []);
   const [apps, setApps] = useState<string[]>(initialPlan.apps || ['qlauncher']);
   const [launcher, setLauncher] = useState(initialPlan.launcher ?? 'qlauncher');
   const [dryRun, setDryRun] = useState(initialPlan.dryRun ?? true);
   const [reboot, setReboot] = useState(initialPlan.reboot ?? false);
   const [wifiReset, setWifiReset] = useState(false);
-  useEffect(() => { api<BloatPkg[]>('/api/bloat').then(setBloat).catch(() => { }); }, []);
+  useEffect(() => {
+    if (!selected) { setBloat([]); return; }
+    let active = true;
+    setBloatLoading(true);
+    setBloatError('');
+    api<BloatPkg[]>(`/api/boxes/debloat?box=${encodeURIComponent(selected)}`).then(list => {
+      if (!active) return;
+      setBloat(list);
+      setRemove(current => current.filter(pkg => list.some(candidate => candidate.package === pkg)));
+    }).catch(e => { if (active) { setBloat([]); setBloatError((e as Error).message); } }).finally(() => { if (active) setBloatLoading(false); });
+    return () => { active = false; };
+  }, [selected]);
   useEffect(() => { setWifiReset(false); }, [selected]);
   useEffect(() => {
     try { sessionStorage.setItem(provisionPlanKey, JSON.stringify({ remove, apps, launcher, dryRun, reboot })); } catch { }
@@ -350,9 +363,11 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
       </div>
     </section>
     <section className="card">
-      <h2>Debloat profile</h2>
-      <p className="muted">Choose factory packages to remove. Nothing outside this curated list or user-installed apps is eligible.</p>
-      <div className="bloatgrid">{bloat.map(pkg => <label key={pkg.package} className="check"><input type="checkbox" checked={remove.includes(pkg.package)} onChange={() => toggle(remove, setRemove, pkg.package)} /><span><b>{pkg.label || pkg.package}</b><small>{pkg.package}</small></span></label>)}</div>
+      <h2>Safe debloat candidates on this box</h2>
+      <p className="muted">Queried live from the selected box. User-installed apps, curated factory bloat, and nonessential launchable apps are eligible; Home, Settings, setup, Play Store, and core Google services stay protected.</p>
+      {bloatLoading && <p className="muted">Inspecting installed packages…</p>}
+      {bloatError && <p className="error">{bloatError}</p>}
+      {!bloatLoading && !bloatError && <div className="bloatgrid">{bloat.map(pkg => <label key={pkg.package} className="check"><input type="checkbox" checked={remove.includes(pkg.package)} onChange={() => toggle(remove, setRemove, pkg.package)} /><span><b>{pkg.label || pkg.package}</b><small>{pkg.kind ? `${pkg.kind} · ` : ''}{pkg.package}</small></span></label>)}</div>}
     </section>
   </>;
 }
