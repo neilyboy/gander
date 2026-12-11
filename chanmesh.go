@@ -182,7 +182,7 @@ func ensureChanmeshCredential(box BoxRecord, log logger) (DeviceCredential, erro
 	if username == "" || username == "admin" {
 		return DeviceCredential{}, errors.New("no valid ChanMesh device username is configured for this box")
 	}
-	if stored, ok := state.DeviceCredentials[username]; ok && stored.Password != "" {
+	if stored, ok := state.DeviceCredentials[username]; ok && stored.Password != "" && stored.Server == client.base {
 		valid, err := client.validateDevice(username, stored.Password)
 		if err != nil {
 			return DeviceCredential{}, err
@@ -221,7 +221,7 @@ func ensureChanmeshCredential(box BoxRecord, log logger) (DeviceCredential, erro
 	if !valid {
 		return DeviceCredential{}, errors.New("ChanMesh rejected the newly configured device credential")
 	}
-	cred := DeviceCredential{Username: username, Password: password, UpdatedAt: time.Now().UnixMilli()}
+	cred := DeviceCredential{Username: username, Server: client.base, Password: password, UpdatedAt: time.Now().UnixMilli()}
 	if err := saveDeviceCredential(cred); err != nil {
 		return DeviceCredential{}, err
 	}

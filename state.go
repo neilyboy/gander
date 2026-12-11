@@ -56,6 +56,7 @@ type ChanMeshSettings struct {
 
 type DeviceCredential struct {
 	Username  string `json:"username"`
+	Server    string `json:"server,omitempty"`
 	Password  string `json:"password,omitempty"`
 	UpdatedAt int64  `json:"updatedAt,omitempty"`
 }
