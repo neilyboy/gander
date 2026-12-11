@@ -168,3 +168,19 @@ func TestEmptyConfigAdapterListStaysEmpty(t *testing.T) {
 		t.Fatalf("empty adapter list was reseeded: %#v", got)
 	}
 }
+
+func TestConfigAdapterForFileRespectsSearchDirectory(t *testing.T) {
+	s := defaultState()
+	s.ConfigAdapters = []ConfigAdapter{
+		{ID: "download", Name: "Download", AppID: "downloadapp", Enabled: true, Extensions: []string{".foo"}, SearchDirs: []string{"/sdcard/Download"}},
+		{ID: "documents", Name: "Documents", AppID: "documentsapp", Enabled: true, Extensions: []string{".bar"}, SearchDirs: []string{"/sdcard/Documents"}},
+	}
+	withTestState(t, s)
+	if _, ok := configAdapterForFileInDir("backup.foo", "/sdcard/Documents"); ok {
+		t.Fatal("adapter claimed a file outside its configured search directories")
+	}
+	adapter, ok := configAdapterForFileInDir("backup.foo", "/sdcard/Download")
+	if !ok || adapter.AppID != "downloadapp" {
+		t.Fatalf("configured directory adapter not selected: %#v %v", adapter, ok)
+	}
+}

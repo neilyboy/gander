@@ -122,6 +122,32 @@ func configAdapterForFile(name string) (ConfigAdapter, bool) {
 	return best, bestLen > 0
 }
 
+func configAdapterSearchesDir(adapter ConfigAdapter, dir string) bool {
+	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
+	for _, candidate := range adapter.SearchDirs {
+		if strings.TrimRight(strings.TrimSpace(candidate), "/") == dir {
+			return true
+		}
+	}
+	return false
+}
+
+func configAdapterForFileInDir(name, dir string) (ConfigAdapter, bool) {
+	lower := strings.ToLower(name)
+	var best ConfigAdapter
+	bestLen := 0
+	for _, adapter := range loadState().ConfigAdapters {
+		if !adapter.Enabled || !configAdapterSearchesDir(adapter, dir) {
+			continue
+		}
+		if n, ok := adapterHasExtension(adapter, lower); ok && n > bestLen {
+			best = adapter
+			bestLen = n
+		}
+	}
+	return best, bestLen > 0
+}
+
 func configAdapterForAutomation(automation string) (ConfigAdapter, bool) {
 	for _, adapter := range loadState().ConfigAdapters {
 		if adapter.Enabled && adapter.Automation == automation {
@@ -156,11 +182,6 @@ func configSearchDirs() []string {
 		}
 	}
 	return out
-}
-
-func validArtifactExt(name string) bool {
-	_, ok := configAdapterForFile(name)
-	return ok
 }
 
 func artifactPath(appID, name string) (string, error) {
@@ -238,13 +259,6 @@ func adbLs(a ADB, dir string) []string {
 	return files
 }
 
-func configAppForFile(name string) string {
-	if adapter, ok := configAdapterForFile(name); ok {
-		return adapter.AppID
-	}
-	return "misc"
-}
-
 func pullConfigArtifacts(boxID string, log logger) error {
 	a, err := connect(boxID, func(m string) { log("  %s", m) })
 	if err != nil {
@@ -258,7 +272,8 @@ func pullConfigArtifacts(boxID string, log logger) error {
 	}
 	for _, dir := range configSearchDirs() {
 		for _, name := range adbLs(a, dir) {
-			if !validArtifactExt(name) {
+			adapter, ok := configAdapterForFileInDir(name, dir)
+			if !ok {
 				continue
 			}
 			remote := strings.TrimRight(dir, "/") + "/" + name
@@ -266,7 +281,7 @@ func pullConfigArtifacts(boxID string, log logger) error {
 				continue
 			}
 			seenRemote[remote] = true
-			appID := configAppForFile(name)
+			appID := adapter.AppID
 			if err := os.MkdirAll(configsDir(appID), 0o700); err != nil {
 				return err
 			}
