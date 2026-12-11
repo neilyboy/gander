@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,19 @@ import (
 
 func decodeBody(r *http.Request, v any) error {
 	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 8<<20)).Decode(v)
+}
+
+func encodeRFC5987(value string) string {
+	const attrChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$&+-.^_`|~"
+	var out strings.Builder
+	for _, b := range []byte(value) {
+		if strings.IndexByte(attrChars, b) >= 0 {
+			out.WriteByte(b)
+		} else {
+			fmt.Fprintf(&out, "%%%02X", b)
+		}
+	}
+	return out.String()
 }
 
 func contentDispositionFilename(name string) string {
@@ -26,7 +38,7 @@ func contentDispositionFilename(name string) string {
 	}, name)
 	fallback = strings.ReplaceAll(fallback, `\`, `\\`)
 	fallback = strings.ReplaceAll(fallback, `"`, `\"`)
-	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback, url.PathEscape(name))
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback, encodeRFC5987(name))
 }
 
 func opJSON(w http.ResponseWriter, op Operation) {
