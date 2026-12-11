@@ -513,6 +513,8 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
 function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadState: () => Promise<void>; notify: (s: string) => void }) {
   const [cm, setCm] = useState<ChanMeshSettings>({ sharedDeviceName: 'gander-shared' });
   const [adapter, setAdapter] = useState<ConfigAdapter | null>(null);
+  const [extensionsText, setExtensionsText] = useState('');
+  const [searchDirsText, setSearchDirsText] = useState('');
   useEffect(() => { api<ChanMeshSettings>('/api/settings/chanmesh').then(setCm).catch(() => { }); }, []);
   async function save() {
     try { await api('/api/settings/chanmesh', cm); notify('ChanMesh settings saved'); } catch (e) { notify((e as Error).message); }
@@ -524,14 +526,21 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
     try { await api('/api/boxes/update', { ...box, chanmeshUser }); notify(`ChanMesh login saved for ${box.name || box.id}`); } catch (e) { notify((e as Error).message); }
   }
   function lines(value: string) { return value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
+  function editAdapter(item: ConfigAdapter) {
+    setAdapter({ ...item, extensions: [...item.extensions], searchDirs: [...item.searchDirs] });
+    setExtensionsText(item.extensions.join(', '));
+    setSearchDirsText(item.searchDirs.join('\n'));
+  }
   function newAdapter() {
     setAdapter({ id: '', name: '', appId: 'misc', enabled: true, extensions: [], searchDirs: ['/sdcard/Download'], remoteDir: '/sdcard/Download/Gander' });
+    setExtensionsText('');
+    setSearchDirsText('/sdcard/Download');
   }
   async function saveAdapter(e: FormEvent) {
     e.preventDefault();
     if (!adapter) return;
     try {
-      await api('/api/config-adapters/save', adapter);
+      await api('/api/config-adapters/save', { ...adapter, extensions: lines(extensionsText), searchDirs: lines(searchDirsText) });
       await loadState();
       setAdapter(null);
       notify('Config adapter saved');
@@ -565,13 +574,13 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
     </section>
     <section className="card">
       <div className="cardhead"><div><h2>Config file adapters</h2><p className="muted">These explicit adapters decide which exports are captured, where they are staged, and whether a direct import screen is opened.</p></div><button onClick={newAdapter}>Add adapter</button></div>
-      <div className="table filetable">
+      <div className="table adaptertable">
         <div className="tr head"><span>Adapter</span><span>App/folder</span><span>Extensions</span><span>Import</span><span /></div>
         {adapters.map(item => <div className="tr" key={item.id}>
           <span><b>{item.name}</b><small>{item.enabled ? 'enabled' : 'disabled'}</small></span>
           <span>{item.appId}</span><span><small>{item.extensions.join(' ')}</small></span>
           <span><small>{item.importActivity || 'stage only'}</small></span>
-          <span className="rowactions"><button onClick={() => setAdapter({ ...item, extensions: [...item.extensions], searchDirs: [...item.searchDirs] })}>Edit</button><button className="danger ghost" onClick={() => deleteAdapter(item.id)}>Delete</button></span>
+          <span className="rowactions"><button onClick={() => editAdapter(item)}>Edit</button><button className="danger ghost" onClick={() => deleteAdapter(item.id)}>Delete</button></span>
         </div>)}
         {!adapters.length && <p className="muted">No adapters configured; automatic config capture is disabled. Manual library uploads remain available.</p>}
       </div>
@@ -584,11 +593,11 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
             <label>Name<input required value={adapter.name} onChange={e => setAdapter({ ...adapter, name: e.target.value })} /></label>
             <label>Adapter ID<input value={adapter.id} disabled={!!adapter.id} onChange={e => setAdapter({ ...adapter, id: e.target.value })} placeholder="derived from name when blank" /></label>
             <label>Library app/folder ID<input required value={adapter.appId} onChange={e => setAdapter({ ...adapter, appId: e.target.value })} placeholder="qlauncher, owntv, misc…" /></label>
-            <label>Extensions<input required value={adapter.extensions.join(', ')} onChange={e => setAdapter({ ...adapter, extensions: lines(e.target.value) })} placeholder=".qlbackup, .qltheme" /></label>
+            <label>Extensions<input required value={extensionsText} onChange={e => setExtensionsText(e.target.value)} placeholder=".qlbackup, .qltheme" /></label>
             <label className="check"><input type="checkbox" checked={adapter.enabled} onChange={e => setAdapter({ ...adapter, enabled: e.target.checked })} /> Enabled</label>
           </div>
           <div>
-            <label>Search directories<textarea value={adapter.searchDirs.join('\n')} onChange={e => setAdapter({ ...adapter, searchDirs: lines(e.target.value) })} /></label>
+            <label>Search directories<textarea value={searchDirsText} onChange={e => setSearchDirsText(e.target.value)} /></label>
             <label>Automation capture directory<input value={adapter.captureDir || ''} onChange={e => setAdapter({ ...adapter, captureDir: e.target.value })} placeholder="/sdcard/Documents/QLauncher" /></label>
             <label>Push/staging directory<input value={adapter.remoteDir || ''} onChange={e => setAdapter({ ...adapter, remoteDir: e.target.value })} placeholder="/sdcard/Download/Gander" /></label>
             <label>Package match<input value={adapter.packageMatch || ''} onChange={e => setAdapter({ ...adapter, packageMatch: e.target.value })} placeholder="required for direct import" /></label>

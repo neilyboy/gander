@@ -118,6 +118,7 @@ p { color: var(--muted); line-height: 1.48; }
 .tr.head { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; border-top: 0; }
 .tr span { min-width: 0; overflow-wrap: anywhere; }
 .filetable .tr { grid-template-columns: 1.6fr .55fr .35fr .65fr 1fr; }
+.adaptertable .tr { grid-template-columns: 1.1fr .55fr 1fr 1.1fr .8fr; }
 
 .oplist { padding: 8px; max-height: 75vh; overflow: auto; }
 .oprow { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; text-align: left; margin-bottom: 7px; background: transparent; }
@@ -144,6 +145,6 @@ p { color: var(--muted); line-height: 1.48; }
 @media (max-width: 720px) {
   .boxrow { grid-template-columns: 1fr; }
   .boxrow img { width: 100%; max-width: 320px; }
-  .tr, .filetable .tr { grid-template-columns: 1fr; }
+  .tr, .filetable .tr, .adaptertable .tr { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(3, 1fr); }
 }
