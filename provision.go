@@ -255,9 +255,20 @@ func provision(o ProvisionOpts, log logger) error {
 		allowed[p] = false
 	}
 	present, _ := packages(a, "")
+	problems := []string{}
 	for _, p := range remove {
 		if !allowed[p] || !present[p] {
 			continue
+		}
+		if userPkgs[p] && !o.DryRun {
+			count, backupErr := backupPackageAPKs(a, p, backupAPKDir(b))
+			if backupErr != nil || count == 0 {
+				problem := fmt.Sprintf("could not back up %s before removal: %v", p, backupErr)
+				problems = append(problems, problem)
+				log("  ! %s; leaving it installed", problem)
+				continue
+			}
+			log("  backed up %d APK file(s) for %s", count, p)
 		}
 		if err := do("remove "+p, "pm", "uninstall", "-k", "--user", "0", p); err != nil {
 			if err2 := do("disable "+p, "pm", "disable-user", "--user", "0", p); err2 != nil {
@@ -268,7 +279,6 @@ func provision(o ProvisionOpts, log logger) error {
 		log("  - %s", p)
 	}
 
-	problems := []string{}
 	if len(o.InstallApps) > 0 {
 		log("==> Installing optional apps from their latest managed release sources")
 		installed, err := installCatalogApps(a, o.InstallApps, o.DryRun, true, log)
@@ -357,6 +367,65 @@ func backup(a ADB, serial string) (string, error) {
 	return p, os.WriteFile(p, []byte(contents), 0o600)
 }
 
+func backupAPKDir(packageBackupPath string) string {
+	return strings.TrimSuffix(packageBackupPath, ".packages.txt") + ".apks"
+}
+
+func packageAPKPaths(a ADB, pkg string) ([]string, error) {
+	out, err := a.sh("pm", "path", pkg)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if path := strings.TrimPrefix(line, "package:"); path != line && strings.HasSuffix(strings.ToLower(path), ".apk") {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
+
+func backupPackageAPKs(a ADB, pkg, root string) (int, error) {
+	paths, err := packageAPKPaths(a, pkg)
+	if err != nil {
+		return 0, err
+	}
+	if len(paths) == 0 {
+		return 0, errors.New("package has no APK path")
+	}
+	dir := filepath.Join(root, pkg)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return 0, err
+	}
+	for i, remote := range paths {
+		local := filepath.Join(dir, fmt.Sprintf("%02d-%s", i, filepath.Base(remote)))
+		if out, err := a.run(8*time.Minute, "pull", remote, local); err != nil {
+			return 0, fmt.Errorf("pulling %s: %v %s", remote, err, strings.TrimSpace(out))
+		}
+		_ = os.Chmod(local, 0o600)
+	}
+	return len(paths), nil
+}
+
+func restoreBackedUpPackage(a ADB, packageBackupPath, pkg string) (bool, error) {
+	files, _ := filepath.Glob(filepath.Join(backupAPKDir(packageBackupPath), pkg, "*.apk"))
+	if len(files) == 0 {
+		return false, nil
+	}
+	sort.Strings(files)
+	args := []string{"install", "-r", "-g"}
+	if len(files) > 1 {
+		args = []string{"install-multiple", "-r", "-g"}
+	}
+	args = append(args, files...)
+	out, err := a.run(8*time.Minute, args...)
+	if err != nil || !strings.Contains(out, "Success") {
+		return true, fmt.Errorf("reinstalling backed-up APK failed: %v %s", err, strings.TrimSpace(out))
+	}
+	return true, nil
+}
+
 type packageBackup struct {
 	all      map[string]bool
 	enabled  map[string]bool
@@ -431,6 +500,17 @@ func restore(ip string, log logger) error {
 	sort.Strings(ordered)
 	for _, p := range ordered {
 		if now[p] {
+			continue
+		}
+		attempted, apkErr := restoreBackedUpPackage(a, b, p)
+		if apkErr != nil {
+			log("  ! could not restore %s: %v", p, apkErr)
+			failures = append(failures, p)
+			continue
+		}
+		if attempted {
+			now[p] = true
+			log("  + reinstalled %s from the backed-up APK", p)
 			continue
 		}
 		out, err := a.sh("cmd", "package", "install-existing", "--user", "0", p)
