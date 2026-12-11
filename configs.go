@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -61,8 +62,8 @@ func validateConfigAdapter(adapter *ConfigAdapter) error {
 	adapter.CaptureDir = cleanDir(adapter.CaptureDir)
 	adapter.RemoteDir = cleanDir(adapter.RemoteDir)
 	for _, dir := range append(append([]string{}, adapter.SearchDirs...), adapter.CaptureDir, adapter.RemoteDir) {
-		if dir != "" && !strings.HasPrefix(dir, "/sdcard/") {
-			return errors.New("adapter directories must stay under /sdcard/")
+		if dir != "" && (path.Clean(dir) != dir || !strings.HasPrefix(dir, "/sdcard/")) {
+			return errors.New("adapter directories must be canonical paths under /sdcard/")
 		}
 	}
 	adapter.PackageMatch = strings.TrimSpace(adapter.PackageMatch)

@@ -54,6 +54,10 @@ func TestValidateConfigAdapterConstrainsRemotePaths(t *testing.T) {
 	if err := validateConfigAdapter(&adapter); err == nil {
 		t.Fatal("expected non-sdcard path to be rejected")
 	}
+	adapter = ConfigAdapter{Name: "Traversal", AppID: "traversal", Enabled: true, Extensions: []string{"bad"}, RemoteDir: "/sdcard/../system"}
+	if err := validateConfigAdapter(&adapter); err == nil {
+		t.Fatal("expected parent traversal path to be rejected")
+	}
 }
 
 func TestArtifactPathAllowsLibraryFilesIndependentOfCaptureAdapters(t *testing.T) {
