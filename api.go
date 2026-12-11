@@ -299,13 +299,14 @@ func registerAPI(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/restore", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Box string `json:"box"`
+			Box    string `json:"box"`
+			Latest bool   `json:"latest"`
 		}
 		if err := decodeBody(r, &body); err != nil {
 			writeErr(w, err)
 			return
 		}
-		op := startOperation("restore-packages", func(log logger) error { return restore(body.Box, log) })
+		op := startOperation("restore-packages", func(log logger) error { return restore(body.Box, body.Latest, log) })
 		opJSON(w, op)
 	})
 

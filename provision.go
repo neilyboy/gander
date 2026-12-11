@@ -84,7 +84,7 @@ func inspect(a ADB) (BoxInfo, error) {
 	}
 	sort.Strings(info.UserApps)
 	info.Debloat = debloatCandidateList(pkgs, user, launchablePackages(a), info.Homes)
-	info.HasBackup = latestBackup(info.Serial) != ""
+	info.HasBackup = len(packageBackups(info.Serial)) > 0
 	return info, nil
 }
 
@@ -503,28 +503,28 @@ func packageCommandFailed(out string) bool {
 	return strings.Contains(lower, "failure") || strings.Contains(lower, "error") || strings.Contains(lower, "not installed") || strings.Contains(lower, "doesn't exist") || strings.Contains(lower, "unknown package")
 }
 
-// latestBackup returns the first backup for a box: its state before the first debloat.
-func latestBackup(serial string) string {
+func packageBackups(serial string) []string {
 	if serial == "" {
-		return ""
+		return nil
 	}
 	m, _ := filepath.Glob(filepath.Join(backupDir(), serial+"-*.packages.txt"))
-	if len(m) == 0 {
-		return ""
-	}
 	sort.Strings(m)
-	return m[0]
+	return m
 }
 
-func restore(ip string, log logger) error {
+func restore(ip string, latest bool, log logger) error {
 	a, err := connect(ip, func(m string) { log("  %s", m) })
 	if err != nil {
 		return err
 	}
 	serial, _ := a.sh("getprop", "ro.serialno")
-	b := latestBackup(serial)
-	if b == "" {
+	backups := packageBackups(serial)
+	if len(backups) == 0 {
 		return errors.New("no backup found for this box on this computer")
+	}
+	b := backups[0]
+	if latest {
+		b = backups[len(backups)-1]
 	}
 	log("==> Restoring from %s", filepath.Base(b))
 	data, _ := os.ReadFile(b)
