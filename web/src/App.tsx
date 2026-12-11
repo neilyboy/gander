@@ -363,10 +363,10 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
         <label className="check danger-text"><input type="checkbox" checked={wifiReset} onChange={e => setWifiReset(e.target.checked)} /> Allow risky stock Home fallback even if Wi-Fi may be reset</label>
         <div className="buttonrow">
           <button className="primary" disabled={!selected || bloatLoading || !!bloatError} onClick={() => runOp('/api/provision', { ip: selected, dryRun, remove, reboot, installApps: apps, setLauncher: activeLauncher, allowWiFiReset: wifiReset })}>Run provisioning</button>
-          <button className="ghost" disabled={!selected} onClick={() => confirm('Undo the most recent provisioning backup?') && runOp('/api/restore', { box: selected, latest: true })}>Undo last provisioning</button>
+          <button className="ghost" disabled={!selected} onClick={() => confirm('Reinstall apps removed since the most recent backup?') && runOp('/api/restore', { box: selected, latest: true })}>Restore recently removed apps</button>
           <button className="ghost" disabled={!selected} onClick={() => confirm('Restore packages from first backup?') && runOp('/api/restore', { box: selected })}>Restore original backup</button>
         </div>
-        <p className="muted">System apps are removed for user 0 where possible and can usually be restored. Stock Home, Settings, and setup recovery remain protected.</p>
+        <p className="muted">Package restores reinstall removed apps; they do not uninstall newly installed launchers or rewrite launcher/configuration choices. Stock Home, Settings, and setup recovery remain protected.</p>
       </div>
       <div className="card">
         <h2>Apps to install</h2>
