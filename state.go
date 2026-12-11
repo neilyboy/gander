@@ -115,7 +115,7 @@ func mergeCatalogSeeds(in []CatalogApp) []CatalogApp {
 	out := make([]CatalogApp, 0, len(in)+len(seedCatalog()))
 	for _, app := range in {
 		app.ID = cleanID(app.ID)
-		if app.ID == "opentv" && app.PackageName == "org.cygnusx1.electriceel.stable" {
+		if app.ID == "opentv" && app.PackageName == "org.cygnusx1.electriceel.stable" && app.Repo == "opentvproject/opentv" && app.DirectURL == "" {
 			app.PackageName = "app.opentv"
 		}
 		if app.ID == "" || seen[app.ID] {
