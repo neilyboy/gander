@@ -164,6 +164,14 @@ func pullConfigArtifacts(boxID string, log logger) error {
 				continue
 			}
 			_ = os.Chmod(local, 0o600)
+			original := filepath.Join(configsDir(appID), cleanArtifactName(name))
+			if password := readArtifactPassword(original); password != "" {
+				if err := saveArtifactPassword(local, password); err != nil {
+					log("  ! could not carry the stored import password forward: %v", err)
+				} else {
+					log("  + carried the stored import password forward")
+				}
+			}
 			found++
 		}
 	}
