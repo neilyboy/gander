@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,18 @@ import (
 
 func decodeBody(r *http.Request, v any) error {
 	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 8<<20)).Decode(v)
+}
+
+func contentDispositionFilename(name string) string {
+	fallback := strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || r > 126 {
+			return '_'
+		}
+		return r
+	}, name)
+	fallback = strings.ReplaceAll(fallback, `\`, `\\`)
+	fallback = strings.ReplaceAll(fallback, `"`, `\"`)
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback, url.PathEscape(name))
 }
 
 func opJSON(w http.ResponseWriter, op Operation) {
@@ -379,7 +392,7 @@ func registerAPI(mux *http.ServeMux) {
 			return
 		}
 		filename := filepath.Base(path)
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+		w.Header().Set("Content-Disposition", contentDispositionFilename(filename))
 		http.ServeFile(w, r, path)
 	})
 	mux.HandleFunc("POST /api/configs/delete", func(w http.ResponseWriter, r *http.Request) {
