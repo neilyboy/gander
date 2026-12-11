@@ -344,6 +344,10 @@ func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, l
 	if app.ConfigActivity == "" {
 		return fmt.Errorf("%s has no config activity configured", app.Name)
 	}
+	activityPackage := strings.SplitN(app.ConfigActivity, "/", 2)[0]
+	if activityPackage != pkg {
+		return fmt.Errorf("refusing to send ChanMesh credentials because %s config activity belongs to %s, not the verified package %s", app.Name, activityPackage, pkg)
+	}
 	base, err := playerFacingChanmeshURL(loadState().ChanMesh.URL)
 	if err != nil {
 		return err
