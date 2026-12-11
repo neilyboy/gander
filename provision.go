@@ -231,12 +231,18 @@ func provision(o ProvisionOpts, log logger) error {
 		return nil
 	}
 
-	log("==> Backing up the package list")
-	b, err := backup(a, info.Serial)
-	if err != nil {
-		return err
+	b := ""
+	if o.DryRun {
+		log("==> [dry run] Would back up the package list")
+	} else {
+		log("==> Backing up the package list")
+		var err error
+		b, err = backup(a, info.Serial)
+		if err != nil {
+			return err
+		}
+		log("  saved %s", b)
 	}
-	log("  saved %s", b)
 
 	log("==> Removing apps (per-user, reversible)")
 	remove := append([]string{}, o.Remove...)
