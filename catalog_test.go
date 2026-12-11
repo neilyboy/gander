@@ -25,9 +25,27 @@ func TestChooseAPKAssetPreferredMatch(t *testing.T) {
 	}
 }
 
+func TestChooseAPKAssetPreferredTVBuild(t *testing.T) {
+	assets := []ghAsset{
+		{Name: "silo-android-1.2.0-33.apk", URL: "phone"},
+		{Name: "silo-android-tv-1.2.0-33.apk", URL: "tv"},
+	}
+	got := chooseAPKAsset(assets, "armeabi-v7a", "tv")
+	if got == nil || got.URL != "tv" {
+		t.Fatalf("expected TV asset, got %#v", got)
+	}
+}
+
 func TestChooseAPKAssetZipFallback(t *testing.T) {
 	got := chooseAPKAsset([]ghAsset{{Name: "bundle.zip", URL: "zip"}}, "arm64-v8a", "")
 	if got == nil || got.URL != "zip" {
 		t.Fatalf("expected zip fallback, got %#v", got)
+	}
+}
+
+func TestParseInstalledVersionCode(t *testing.T) {
+	dump := "  versionCode=220400067 minSdk=24 targetSdk=36\n  versionName=1.2.0"
+	if got := parseInstalledVersionCode(dump); got != 220400067 {
+		t.Fatalf("expected version code, got %d", got)
 	}
 }

@@ -3,11 +3,11 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 type AuthState = { hasPassword: boolean; signedIn: boolean; canSetup: boolean };
 type BoxRecord = {
   id: string; address: string; name?: string; group?: string; notes?: string; model?: string; maker?: string;
-  android?: string; sdk?: string; serial?: string; abi?: string; family?: string; desiredApps?: string[]; addedAt?: number; lastSeen?: number;
+  android?: string; sdk?: string; serial?: string; abi?: string; family?: string; desiredApps?: string[]; chanmeshUser?: string; addedAt?: number; lastSeen?: number;
 };
 type CatalogApp = {
   id: string; name: string; kind: string; repo?: string; directUrl?: string; packageName?: string; assetMatch?: string;
-  license?: string; homepage?: string; notes?: string; enabled: boolean; defaultInstall?: boolean; dependsOn?: string[];
+  license?: string; homepage?: string; notes?: string; enabled: boolean; defaultInstall?: boolean; dependsOn?: string[]; prerelease?: boolean;
 };
 type CatalogStatus = CatalogApp & { version?: string; asset?: string; url?: string; error?: string };
 type AppState = { boxes: BoxRecord[]; catalog: CatalogApp[]; desiredApps?: string[]; chanmesh?: ChanMeshSettings };
@@ -132,7 +132,7 @@ export default function App() {
       {tab === 'provision' && <ProvisionPage state={state} selected={selected} setSelected={setSelected} runOp={runOp} />}
       {tab === 'catalog' && <CatalogPage state={state} selected={selected} runOp={runOp} loadState={loadState} notify={notify} />}
       {tab === 'configs' && <ConfigsPage state={state} selected={selected} runOp={runOp} notify={notify} />}
-      {tab === 'integrations' && <IntegrationsPage notify={notify} />}
+      {tab === 'integrations' && <IntegrationsPage state={state} notify={notify} />}
       {tab === 'operations' && <OperationsPage operations={operations} />}
       {selectedBox && tab !== 'operations' && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
     </main>
@@ -411,6 +411,7 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
         <label>License<input value={editing.license || ''} onChange={e => setEditing({ ...editing, license: e.target.value })} placeholder="GPL-3.0, MIT, Apache-2.0…" /></label>
         <label>Notes<textarea value={editing.notes || ''} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={editing.enabled} onChange={e => setEditing({ ...editing, enabled: e.target.checked })} /> Enabled</label>
+        <label className="check"><input type="checkbox" checked={!!editing.prerelease} onChange={e => setEditing({ ...editing, prerelease: e.target.checked })} /> Track newest prerelease</label>
         <div className="buttonrow"><button className="primary">Save</button><button type="button" className="ghost" onClick={() => setEditing({ id: '', name: '', kind: 'utility', repo: '', enabled: true })}>Clear</button></div>
       </form>
       <div className="card">
@@ -472,7 +473,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
   </>;
 }
 
-function IntegrationsPage({ notify }: { notify: (s: string) => void }) {
+function IntegrationsPage({ state, notify }: { state: AppState; notify: (s: string) => void }) {
   const [cm, setCm] = useState<ChanMeshSettings>({ sharedDeviceName: 'gander-shared' });
   useEffect(() => { api<ChanMeshSettings>('/api/settings/chanmesh').then(setCm).catch(() => { }); }, []);
   async function save() {
@@ -480,6 +481,9 @@ function IntegrationsPage({ notify }: { notify: (s: string) => void }) {
   }
   async function test() {
     try { const r = await api<any>('/api/chanmesh/test', {}); notify(`${r.status} from ${r.url}`); } catch (e) { notify((e as Error).message); }
+  }
+  async function saveBoxUser(box: BoxRecord, chanmeshUser: string) {
+    try { await api('/api/boxes/update', { ...box, chanmeshUser }); notify(`ChanMesh login saved for ${box.name || box.id}`); } catch (e) { notify((e as Error).message); }
   }
   return <>
     <section className="hero compact"><div><h1>Integrations</h1><p>Optional services remain optional. Gander is useful without ChanMesh or any particular IPTV player.</p></div></section>
@@ -494,9 +498,12 @@ function IntegrationsPage({ notify }: { notify: (s: string) => void }) {
         <div className="buttonrow"><button className="primary" onClick={save}>Save</button><button onClick={test}>Test connection</button></div>
       </div>
       <div className="card">
+        <h2>Box device logins</h2>
+        <p className="muted">Blank uses the shared login. Set a box-specific username to preserve that device's category, adult-content, playback, or revocation policy in ChanMesh.</p>
+        {state.boxes.map(box => <label key={box.id}>{box.name || box.id}<input defaultValue={box.chanmeshUser || ''} placeholder={cm.sharedDeviceName || 'gander-shared'} onBlur={e => saveBoxUser(box, e.target.value.trim())} /></label>)}
+        {!state.boxes.length && <p className="muted">No boxes enrolled yet.</p>}
         <h2>Design boundary</h2>
-        <p className="muted">ChanMesh remains the channel/catalog brain. Gander will use it to obtain player credentials and playlist/Xtream details, then push those details into whichever IPTV app you choose. It will not duplicate channel categorization or EPG curation.</p>
-        <p className="muted">A single shared device login fits Neil's current household fleet. Additional logins can be modeled later for neighbors, guests, or per-box revocation.</p>
+        <p className="muted">ChanMesh remains the channel/catalog brain. Gander obtains player credentials and injects playlist/Xtream details into supported IPTV apps. It does not duplicate channel categorization or EPG curation.</p>
       </div>
     </section>
   </>;

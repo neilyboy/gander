@@ -195,6 +195,12 @@ func provision(o ProvisionOpts, log logger) error {
 				log("  ! QLauncher first-run preparation did not finish: %v", err)
 			}
 		}
+		if !o.DryRun {
+			if err := configureInstalledPlayers(a, o.IP, installed, log); err != nil {
+				problems = append(problems, err.Error())
+				log("  ! player configuration failed: %v", err)
+			}
+		}
 		if o.SetLauncher != "" {
 			if o.DryRun {
 				log("  [dry run] make %s the home screen", o.SetLauncher)

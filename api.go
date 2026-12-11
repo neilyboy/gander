@@ -102,6 +102,10 @@ func registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		s := loadState()
 		s.ChanMesh.Password = ""
+		for key, cred := range s.DeviceCredentials {
+			cred.Password = ""
+			s.DeviceCredentials[key] = cred
+		}
 		writeJSON(w, s)
 	})
 	mux.HandleFunc("GET /api/bloat", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, bloatList()) })
@@ -174,6 +178,7 @@ func registerAPI(mux *http.ServeMux) {
 					s.Boxes[i].Group = rec.Group
 					s.Boxes[i].Notes = rec.Notes
 					s.Boxes[i].DesiredApps = rec.DesiredApps
+					s.Boxes[i].ChanMeshUser = rec.ChanMeshUser
 					s.Boxes[i].UpdatedAt = time.Now().UnixMilli()
 					return nil
 				}
@@ -356,8 +361,14 @@ func registerAPI(mux *http.ServeMux) {
 			if err != nil {
 				return err
 			}
-			_, err = installCatalogApps(a, body.Apps, body.DryRun, log)
-			return err
+			installed, err := installCatalogApps(a, body.Apps, body.DryRun, log)
+			if err != nil {
+				return err
+			}
+			if body.DryRun {
+				return nil
+			}
+			return configureInstalledPlayers(a, body.Box, installed, log)
 		})
 		opJSON(w, op)
 	})

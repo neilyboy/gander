@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,34 +75,49 @@ func githubJSON(url string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-func latestGitHubRelease(repo string) (ghRelease, error) {
+func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 	if repo == "" {
 		return ghRelease{}, errors.New("no GitHub repository configured")
 	}
+	cacheKey := repo
+	if prerelease {
+		cacheKey += "\x00prerelease"
+	}
 	releaseCache.Lock()
-	if r, ok := releaseCache.items[repo]; ok && time.Since(releaseCache.at[repo]) < 10*time.Minute {
+	if r, ok := releaseCache.items[cacheKey]; ok && time.Since(releaseCache.at[cacheKey]) < 10*time.Minute {
 		releaseCache.Unlock()
 		return r, nil
 	}
 	releaseCache.Unlock()
 
 	var r ghRelease
-	err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
-	if err != nil || len(r.Assets) == 0 {
+	if prerelease {
 		var all []ghRelease
-		if err2 := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err2 != nil {
-			if err != nil {
-				return r, err
-			}
-			return r, err2
+		if err := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err != nil {
+			return r, err
 		}
 		if len(all) == 0 {
 			return r, errors.New("no GitHub releases")
 		}
 		r = all[0]
+	} else {
+		err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
+		if err != nil || len(r.Assets) == 0 {
+			var all []ghRelease
+			if err2 := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err2 != nil {
+				if err != nil {
+					return r, err
+				}
+				return r, err2
+			}
+			if len(all) == 0 {
+				return r, errors.New("no GitHub releases")
+			}
+			r = all[0]
+		}
 	}
 	releaseCache.Lock()
-	releaseCache.items[repo], releaseCache.at[repo] = r, time.Now()
+	releaseCache.items[cacheKey], releaseCache.at[cacheKey] = r, time.Now()
 	releaseCache.Unlock()
 	return r, nil
 }
@@ -110,7 +126,7 @@ func latestReleaseForApp(app CatalogApp) (ghRelease, error) {
 	if app.DirectURL != "" {
 		return ghRelease{Tag: "direct", Assets: []ghAsset{{Name: filepath.Base(strings.Split(app.DirectURL, "?")[0]), URL: app.DirectURL}}}, nil
 	}
-	return latestGitHubRelease(app.Repo)
+	return latestGitHubRelease(app.Repo, app.Prerelease)
 }
 
 func chooseAPKAsset(assets []ghAsset, abi, preferred string) *ghAsset {
@@ -260,6 +276,38 @@ func apkPackageName(path string) string {
 	return p.PackageName()
 }
 
+func apkVersionCode(path string) int64 {
+	p, err := apk.OpenFile(path)
+	if err != nil {
+		return 0
+	}
+	defer p.Close()
+	v, err := p.Manifest().VersionCode.Int32()
+	if err != nil {
+		return 0
+	}
+	return int64(v)
+}
+
+func parseInstalledVersionCode(dump string) int64 {
+	idx := strings.Index(dump, "versionCode=")
+	if idx < 0 {
+		return 0
+	}
+	start := idx + len("versionCode=")
+	end := start
+	for end < len(dump) && dump[end] >= '0' && dump[end] <= '9' {
+		end++
+	}
+	v, _ := strconv.ParseInt(dump[start:end], 10, 64)
+	return v
+}
+
+func installedVersionCode(a ADB, pkg string) int64 {
+	out, _ := a.sh("dumpsys", "package", pkg)
+	return parseInstalledVersionCode(out)
+}
+
 func learnPackageName(appID, pkg string) {
 	if pkg == "" {
 		return
@@ -350,6 +398,15 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 		if detected := apkPackageName(path); detected != "" {
 			pkg = detected
 			learnPackageName(app.ID, detected)
+		}
+		if pkg != "" {
+			newVersion := apkVersionCode(path)
+			installedVersion := installedVersionCode(a, pkg)
+			if newVersion > 0 && installedVersion >= newVersion {
+				log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
+				installed[id] = pkg
+				continue
+			}
 		}
 		out, err := a.run(8*time.Minute, "install", "-r", "-g", path)
 		if err != nil || !strings.Contains(out, "Success") {

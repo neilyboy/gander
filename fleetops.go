@@ -238,15 +238,31 @@ func enforceDesiredState(ip string, desired []string, log logger) error {
 	if err != nil {
 		return err
 	}
-	if len(missing) == 0 {
-		log("%s matches desired app state", ip)
-		return nil
-	}
-	log("%s missing desired apps: %s", ip, strings.Join(missing, ", "))
 	a, err := connect(ip, func(m string) { log("%s", m) })
 	if err != nil {
 		return err
 	}
-	_, err = installCatalogApps(a, missing, false, log)
-	return err
+	wantsTumbleTV := false
+	for _, id := range desired {
+		if id == "tumbletv" {
+			wantsTumbleTV = true
+		}
+	}
+	if len(missing) == 0 {
+		log("%s matches desired app state", ip)
+		if wantsTumbleTV {
+			box, found := boxByID(ip)
+			if !found {
+				box = BoxRecord{ID: ip, Address: ip}
+			}
+			return configureTumbleTV(a, box, log)
+		}
+		return nil
+	}
+	log("%s missing desired apps: %s", ip, strings.Join(missing, ", "))
+	installed, err := installCatalogApps(a, missing, false, log)
+	if err != nil {
+		return err
+	}
+	return configureInstalledPlayers(a, ip, installed, log)
 }

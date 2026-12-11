@@ -10,22 +10,23 @@ import (
 )
 
 type BoxRecord struct {
-	ID          string   `json:"id"`
-	Address     string   `json:"address"`
-	Name        string   `json:"name,omitempty"`
-	Group       string   `json:"group,omitempty"`
-	Notes       string   `json:"notes,omitempty"`
-	Model       string   `json:"model,omitempty"`
-	Maker       string   `json:"maker,omitempty"`
-	Android     string   `json:"android,omitempty"`
-	SDK         string   `json:"sdk,omitempty"`
-	Serial      string   `json:"serial,omitempty"`
-	ABI         string   `json:"abi,omitempty"`
-	Family      string   `json:"family,omitempty"`
-	DesiredApps []string `json:"desiredApps,omitempty"`
-	AddedAt     int64    `json:"addedAt"`
-	UpdatedAt   int64    `json:"updatedAt,omitempty"`
-	LastSeen    int64    `json:"lastSeen,omitempty"`
+	ID           string   `json:"id"`
+	Address      string   `json:"address"`
+	Name         string   `json:"name,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	Notes        string   `json:"notes,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Maker        string   `json:"maker,omitempty"`
+	Android      string   `json:"android,omitempty"`
+	SDK          string   `json:"sdk,omitempty"`
+	Serial       string   `json:"serial,omitempty"`
+	ABI          string   `json:"abi,omitempty"`
+	Family       string   `json:"family,omitempty"`
+	DesiredApps  []string `json:"desiredApps,omitempty"`
+	ChanMeshUser string   `json:"chanmeshUser,omitempty"`
+	AddedAt      int64    `json:"addedAt"`
+	UpdatedAt    int64    `json:"updatedAt,omitempty"`
+	LastSeen     int64    `json:"lastSeen,omitempty"`
 }
 
 type CatalogApp struct {
@@ -42,6 +43,7 @@ type CatalogApp struct {
 	Enabled        bool     `json:"enabled"`
 	DefaultInstall bool     `json:"defaultInstall,omitempty"`
 	DependsOn      []string `json:"dependsOn,omitempty"`
+	Prerelease     bool     `json:"prerelease,omitempty"`
 }
 
 type ChanMeshSettings struct {
@@ -52,13 +54,20 @@ type ChanMeshSettings struct {
 	AutoSync         bool   `json:"autoSync,omitempty"`
 }
 
+type DeviceCredential struct {
+	Username  string `json:"username"`
+	Password  string `json:"password,omitempty"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
+}
+
 type AppState struct {
-	Boxes        []BoxRecord      `json:"boxes"`
-	Catalog      []CatalogApp     `json:"catalog"`
-	DesiredApps  []string         `json:"desiredApps,omitempty"`
-	ChanMesh     ChanMeshSettings `json:"chanmesh,omitempty"`
-	UpdatedAt    int64            `json:"updatedAt,omitempty"`
-	StateVersion int              `json:"stateVersion"`
+	Boxes             []BoxRecord                 `json:"boxes"`
+	Catalog           []CatalogApp                `json:"catalog"`
+	DesiredApps       []string                    `json:"desiredApps,omitempty"`
+	ChanMesh          ChanMeshSettings            `json:"chanmesh,omitempty"`
+	DeviceCredentials map[string]DeviceCredential `json:"deviceCredentials,omitempty"`
+	UpdatedAt         int64                       `json:"updatedAt,omitempty"`
+	StateVersion      int                         `json:"stateVersion"`
 }
 
 func seedCatalog() []CatalogApp {
@@ -67,7 +76,9 @@ func seedCatalog() []CatalogApp {
 		{ID: "ltvlauncher", Name: "LTvLauncher", Kind: "launcher", Repo: "leanbitlab-org/LtvLauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "Minimal privacy-focused FLauncher fork with architecture-specific and universal APKs."},
 		{ID: "arclauncher", Name: "Arc Launcher", Kind: "launcher", Repo: "meddouribadis/arclauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "LTvLauncher fork with a modern grid, video/slideshow wallpapers, and OLED screensaver care."},
 		{ID: "lounge", Name: "Lounge", Kind: "launcher", Repo: "Gingerbreadfork/lounge", License: "MIT", Enabled: true, Notes: "Newer FOSS Android TV home screen focused on continue-watching, plugins, and local control."},
-		{ID: "tumbletv", Name: "TumbleTV", Kind: "iptv", Repo: "neilyboy/tumbletv", PackageName: "tv.vanilla.live", License: "MIT", Enabled: true, Notes: "Your own player. Include custom release assets or install manually until automated releases are published."},
+		{ID: "tumbletv", Name: "TumbleTV", Kind: "iptv", Repo: "neilyboy/tumbletv", PackageName: "tv.vanilla.live", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Your own player; signed public releases are published by GitHub automation."},
+		{ID: "silo", Name: "Silo TV", Kind: "media", Repo: "Silo-Server/silo-android", PackageName: "org.siloserver.silo", AssetMatch: "tv", License: "AGPL-3.0", Enabled: true, DefaultInstall: true, Prerelease: true, Notes: "Native Android TV client for a self-hosted Silo media server; tracks the current public tester build because stable releases lag behind it."},
+		{ID: "electriceel", Name: "Electric Eel", Kind: "media", Repo: "cygnusx-1-org/electriceel", PackageName: "org.cygnusx1.electriceel.stable", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Ad-free YouTube client for Android TV, forked from SmartTube."},
 		{ID: "owntv", Name: "OwnTV", Kind: "iptv", Repo: "ahXN00/OwnTV", PackageName: "tv.own.owntv", License: "GPL-3.0", Enabled: true, Notes: "Native Android TV IPTV player with Xtream, M3U, Stalker, EPG, catch-up, ExoPlayer, and mpv."},
 		{ID: "opentv", Name: "OpenTV", Kind: "iptv", Repo: "opentvproject/opentv", License: "GPL-3.0", Enabled: true, Notes: "Free open-source IPTV player for TV, Fire TV, phones, and tablets."},
 		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", License: "GPL-3.0", Enabled: true, Notes: "Free TiviMate-style alternative; evaluate before making it a fleet default."},
@@ -144,6 +155,10 @@ func loadStateLocked() AppState {
 	}
 	s = normalizeState(s)
 	s.ChanMesh.Password = decryptSecret(s.ChanMesh.Password)
+	for key, cred := range s.DeviceCredentials {
+		cred.Password = decryptSecret(cred.Password)
+		s.DeviceCredentials[key] = cred
+	}
 	return s
 }
 
@@ -157,6 +172,10 @@ func saveStateLocked(s AppState) error {
 	s = normalizeState(s)
 	s.UpdatedAt = time.Now().UnixMilli()
 	s.ChanMesh.Password = encryptSecret(s.ChanMesh.Password)
+	for key, cred := range s.DeviceCredentials {
+		cred.Password = encryptSecret(cred.Password)
+		s.DeviceCredentials[key] = cred
+	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -202,6 +221,12 @@ func upsertBox(rec BoxRecord) error {
 				}
 				if len(rec.DesiredApps) == 0 {
 					rec.DesiredApps = s.Boxes[i].DesiredApps
+				}
+				if rec.ChanMeshUser == "" {
+					rec.ChanMeshUser = s.Boxes[i].ChanMeshUser
+				}
+				if rec.Notes == "" {
+					rec.Notes = s.Boxes[i].Notes
 				}
 				if rec.AddedAt == 0 {
 					rec.AddedAt = s.Boxes[i].AddedAt
