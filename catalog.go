@@ -349,8 +349,13 @@ func packageInstalledForUser(a ADB, pkg string) (bool, error) {
 	return packageListHas(out, pkg), nil
 }
 
-func grantTVFilePickerAccess(a ADB, pkg string, log logger) {
+func grantTVFilePickerAccess(a ADB, pkg, expectedHash string, log logger) {
 	if pkg != "com.mcanalagoz.tvpicker" {
+		return
+	}
+	installedHash, err := installedPackageAPKHash(a, pkg)
+	if err != nil || expectedHash == "" || installedHash != expectedHash {
+		log("  ! not granting TV File Picker all-files access because the installed build could not be verified against the catalog artifact")
 		return
 	}
 	if out, err := a.sh("appops", "set", pkg, "MANAGE_EXTERNAL_STORAGE", "allow"); err == nil {
@@ -460,20 +465,20 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 				if presentErr == nil && present {
 					if installedVersion > newVersion {
 						log("  + %s is already newer than the catalog build (versionCode %d)", app.Name, installedVersion)
-						grantTVFilePickerAccess(a, pkg, log)
+						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
 						continue
 					}
 					if id != "tumbletv" {
 						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
-						grantTVFilePickerAccess(a, pkg, log)
+						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
 						continue
 					}
 					installedHash, hashErr := installedPackageAPKHash(a, pkg)
 					if hashErr == nil && newHash != "" && installedHash == newHash {
 						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
-						grantTVFilePickerAccess(a, pkg, log)
+						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
 						continue
 					}
@@ -486,7 +491,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 					lower := strings.ToLower(out)
 					if restoreErr == nil && !strings.Contains(lower, "error") && !strings.Contains(lower, "failure") {
 						log("  + restored %s for the TV user (versionCode %d)", app.Name, installedVersion)
-						grantTVFilePickerAccess(a, pkg, log)
+						grantTVFilePickerAccess(a, pkg, newHash, log)
 						installed[id] = pkg
 						continue
 					}
@@ -504,7 +509,7 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			continue
 		}
 		installed[id] = pkg
-		grantTVFilePickerAccess(a, pkg, log)
+		grantTVFilePickerAccess(a, pkg, newHash, log)
 		log("  + %s installed", app.Name)
 	}
 	if len(failures) > 0 {
