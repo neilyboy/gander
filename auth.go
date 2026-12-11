@@ -156,7 +156,10 @@ func (a *auth) sign(exp string) string {
 }
 
 func (a *auth) signedIn(r *http.Request) bool {
-	if !a.hasPassword() {
+	a.mu.Lock()
+	validFile := a.f != nil
+	a.mu.Unlock()
+	if !validFile {
 		return false
 	}
 	c, err := r.Cookie(sessionCookie)
