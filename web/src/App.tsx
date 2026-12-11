@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type AuthState = { hasPassword: boolean; signedIn: boolean; canSetup: boolean };
 type BoxRecord = {
@@ -76,6 +76,8 @@ export default function App() {
   }, []);
 
   useEffect(() => { loadAuth(); }, [loadAuth]);
+  useEffect(() => { if (auth && !auth.signedIn) setTab('fleet'); }, [auth]);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   useEffect(() => { if (auth?.signedIn) { loadState(); loadOperations(); } }, [auth?.signedIn, loadState, loadOperations]);
   useEffect(() => {
     if (!auth?.signedIn) return;
@@ -93,7 +95,6 @@ export default function App() {
   async function runOp(path: string, body: any, after?: () => void) {
     const op = await api<Operation>(path, body);
     setOperations(prev => [op, ...prev.filter(x => x.id !== op.id)]);
-    setTab('operations');
     const timer = setInterval(async () => {
       try {
         const cur = await api<Operation>('/api/operation?id=' + encodeURIComponent(op.id));
@@ -102,6 +103,7 @@ export default function App() {
           clearInterval(timer);
           loadState();
           after?.();
+          if (!after) notify(`Operation ${cur.kind} ${cur.status}`);
         }
       } catch { clearInterval(timer); }
     }, 900);
@@ -166,6 +168,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   const [checking, setChecking] = useState(false);
   const [shotTick, setShotTick] = useState(Date.now());
   const [discovered, setDiscovered] = useState<Discovered[]>([]);
+  const [scanning, setScanning] = useState(false);
   const [pairAddr, setPairAddr] = useState('');
   const [pairCode, setPairCode] = useState('');
   const [connectAddr, setConnectAddr] = useState('');
@@ -186,7 +189,12 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
     try { await refreshFleet(); setShotTick(Date.now()); } catch (e) { notify((e as Error).message); } finally { setChecking(false); }
   }
   async function discover() {
-    try { setDiscovered(await api<Discovered[]>('/api/adb/discovered')); } catch (e) { notify((e as Error).message); }
+    setScanning(true);
+    try {
+      const found = await api<Discovered[]>('/api/adb/discovered');
+      setDiscovered(found);
+      notify(found.length ? `mDNS scan found ${found.length} device${found.length === 1 ? '' : 's'}` : 'mDNS scan complete: no wireless debugging devices found');
+    } catch (e) { notify((e as Error).message); } finally { setScanning(false); }
   }
   async function pair() {
     try {
@@ -254,7 +262,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
         <hr />
         <label>Connect address<input value={connectAddr} onChange={e => setConnectAddr(e.target.value)} placeholder="192.168.1.50 or 192.168.1.50:45555" /></label>
         <button className="primary" onClick={() => runOp('/api/boxes/connect', { address: connectAddr })}>Connect + remember</button>
-        <div className="cardhead slim"><h3>mDNS discovery</h3><button className="ghost" onClick={discover}>Scan</button></div>
+        <div className="cardhead slim"><h3>mDNS discovery</h3><button className="ghost" onClick={discover} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan'}</button></div>
         <div className="discovery">{discovered.map(d => <button key={d.address} onClick={() => setConnectAddr(d.address)}>{d.name}<small>{d.address}</small></button>)}</div>
       </div>
     </section>
@@ -333,6 +341,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
 }
 
 function CatalogPage({ state, selected, runOp, loadState, notify }: { state: AppState; selected: string; runOp: (path: string, body: any) => Promise<void>; loadState: () => Promise<void>; notify: (s: string) => void }) {
+  const editFormRef = useRef<HTMLFormElement>(null);
   const [statuses, setStatuses] = useState<CatalogStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<CatalogApp>({ id: '', name: '', kind: 'utility', repo: '', enabled: true, license: '' });
@@ -343,6 +352,7 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
     try { setStatuses(await api<CatalogStatus[]>('/api/catalog/status')); } catch (e) { notify((e as Error).message); } finally { setLoading(false); }
   }
   useEffect(() => { refresh(); }, []);
+  useEffect(() => { if (editing.id) editFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [editing.id]);
   async function saveApp(e: FormEvent) {
     e.preventDefault();
     try {
@@ -374,7 +384,7 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
       </div>
     </section>
     <section className="grid two">
-      <form className="card" onSubmit={saveApp}>
+      <form className="card" ref={editFormRef} onSubmit={saveApp}>
         <h2>{editing.id ? 'Edit catalog app' : 'Add catalog app'}</h2>
         <label>Name<input required value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} /></label>
         <label>Kind<select value={editing.kind} onChange={e => setEditing({ ...editing, kind: e.target.value })}><option>launcher</option><option>iptv</option><option>media</option><option>utility</option></select></label>
@@ -402,6 +412,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
   const [items, setItems] = useState<ConfigArtifact[]>([]);
   const [app, setApp] = useState('misc');
   const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   async function load() { try { setItems(await api<ConfigArtifact[]>('/api/configs')); } catch (e) { notify((e as Error).message); } }
   useEffect(() => { load(); }, []);
   async function upload() {
@@ -411,6 +422,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
     form.set('file', file);
     await apiForm('/api/configs/upload', form);
     setFile(null);
+    setFileKey(k => k + 1);
     await load();
     notify('Config uploaded');
   }
@@ -422,7 +434,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
         <div className="buttonrow"><button disabled={!selected} onClick={() => runOp('/api/configs/pull', { box: selected })}>Pull supported exports from selected box</button><button disabled={!selected} onClick={() => runOp('/api/configs/qlauncher/capture', { box: selected })}>Capture QLauncher layout</button></div>
         <hr />
         <label>App/folder<select value={app} onChange={e => setApp(e.target.value)}><option value="misc">misc</option>{state.catalog.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-        <label>Upload config/input file<input type="file" onChange={e => setFile(e.target.files?.[0] || null)} /></label>
+        <label>Upload config/input file<input key={fileKey} type="file" onChange={e => setFile(e.target.files?.[0] || null)} /></label>
         <button onClick={upload} disabled={!file}>Upload to library</button>
       </div>
       <div className="card">
