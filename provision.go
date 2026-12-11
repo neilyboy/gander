@@ -232,12 +232,53 @@ func backup(a ADB, serial string) (string, error) {
 		serial = strings.NewReplacer(":", "_", ".", "_").Replace(a.target)
 	}
 	name := fmt.Sprintf("%s-%s.packages.txt", serial, time.Now().Format("20060102-150405"))
-	out, err := a.sh("pm", "list", "packages")
+	enabled, err := a.sh("pm", "list", "packages", "-e")
 	if err != nil {
 		return "", err
 	}
+	disabled, err := a.sh("pm", "list", "packages", "-d")
+	if err != nil {
+		return "", err
+	}
+	contents := "# gander-package-backup-v1\n# enabled\n" + enabled + "\n# disabled\n" + disabled + "\n"
 	p := filepath.Join(backupDir(), name)
-	return p, os.WriteFile(p, []byte(out+"\n"), 0o600)
+	return p, os.WriteFile(p, []byte(contents), 0o600)
+}
+
+type packageBackup struct {
+	all      map[string]bool
+	enabled  map[string]bool
+	explicit bool
+}
+
+func parsePackageBackup(data string) packageBackup {
+	b := packageBackup{all: map[string]bool{}, enabled: map[string]bool{}}
+	section := ""
+	for _, line := range strings.Split(data, "\n") {
+		line = strings.TrimSpace(line)
+		switch line {
+		case "# enabled":
+			section, b.explicit = "enabled", true
+			continue
+		case "# disabled":
+			section, b.explicit = "disabled", true
+			continue
+		}
+		p := strings.TrimPrefix(line, "package:")
+		if p == "" || strings.HasPrefix(p, "#") {
+			continue
+		}
+		b.all[p] = true
+		if !b.explicit || section == "enabled" {
+			b.enabled[p] = true
+		}
+	}
+	return b
+}
+
+func packageCommandFailed(out string) bool {
+	lower := strings.ToLower(out)
+	return strings.Contains(lower, "failure") || strings.Contains(lower, "error") || strings.Contains(lower, "not installed") || strings.Contains(lower, "doesn't exist") || strings.Contains(lower, "unknown package")
 }
 
 // latestBackup returns the first backup for a box: its state before the first debloat.
@@ -265,22 +306,41 @@ func restore(ip string, log logger) error {
 	}
 	log("==> Restoring from %s", filepath.Base(b))
 	data, _ := os.ReadFile(b)
+	backup := parsePackageBackup(string(data))
 	now, _ := packages(a, "")
-	for _, l := range strings.Split(string(data), "\n") {
-		p := strings.TrimPrefix(strings.TrimSpace(l), "package:")
-		if p == "" || now[p] {
+	failures := []string{}
+	ordered := make([]string, 0, len(backup.all))
+	for p := range backup.all {
+		ordered = append(ordered, p)
+	}
+	sort.Strings(ordered)
+	for _, p := range ordered {
+		if now[p] {
 			continue
 		}
-		if _, err := a.sh("cmd", "package", "install-existing", "--user", "0", p); err == nil {
-			log("  + %s", p)
+		out, err := a.sh("cmd", "package", "install-existing", "--user", "0", p)
+		if err != nil || packageCommandFailed(out) {
+			log("  ! could not restore %s: %s %v", p, strings.TrimSpace(out), err)
+			failures = append(failures, p)
+			continue
 		}
+		now[p] = true
+		log("  + %s", p)
 	}
 	disabled, _ := packages(a, "-d")
 	for p := range disabled {
-		if strings.Contains(string(data), "package:"+p+"\n") {
-			_, _ = a.sh("pm", "enable", p)
+		if backup.all[p] && backup.enabled[p] {
+			out, err := a.sh("pm", "enable", p)
+			if err != nil || packageCommandFailed(out) {
+				log("  ! could not enable %s: %s %v", p, strings.TrimSpace(out), err)
+				failures = append(failures, p)
+				continue
+			}
 			log("  enabled %s", p)
 		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("restore incomplete; missing or unavailable packages: %s", strings.Join(failures, ", "))
 	}
 	log("Done. Pick a home screen with the Home button if asked; reboot the box to finish.")
 	return nil
