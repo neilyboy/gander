@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -275,6 +276,15 @@ func extractAPKFromZip(path string) (string, error) {
 	return "", errors.New("zip contains no APK")
 }
 
+func fileSHA256(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", sum)
+}
+
 func apkPackageName(path string) string {
 	p, err := apk.OpenFile(path)
 	if err != nil {
@@ -435,18 +445,31 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, log logger) (map[strin
 			pkg = detected
 			learnPackageName(app.ID, detected)
 		}
+		newHash := fileSHA256(path)
 		if pkg != "" {
 			newVersion := apkVersionCode(path)
 			installedVersion := installedVersionCode(a, pkg)
 			if newVersion > 0 && installedVersion >= newVersion {
 				present, presentErr := packageInstalledForUser(a, pkg)
 				if presentErr == nil && present {
-					log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
-					grantTVFilePickerAccess(a, pkg, log)
-					installed[id] = pkg
-					continue
+					if installedVersion > newVersion {
+						log("  + %s is already newer than the catalog build (versionCode %d)", app.Name, installedVersion)
+						grantTVFilePickerAccess(a, pkg, log)
+						installed[id] = pkg
+						continue
+					}
+					installedHash, hashErr := installedPackageAPKHash(a, pkg)
+					if hashErr == nil && newHash != "" && installedHash == newHash {
+						log("  + %s is already current (versionCode %d)", app.Name, installedVersion)
+						grantTVFilePickerAccess(a, pkg, log)
+						installed[id] = pkg
+						continue
+					}
+					if hashErr == nil && newHash != "" {
+						log("  replacing same-version %s because the installed APK does not match the catalog build", app.Name)
+					}
 				}
-				if presentErr == nil {
+				if presentErr == nil && !present {
 					out, restoreErr := a.sh("cmd", "package", "install-existing", "--user", "0", pkg)
 					lower := strings.ToLower(out)
 					if restoreErr == nil && !strings.Contains(lower, "error") && !strings.Contains(lower, "failure") {
