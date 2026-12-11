@@ -362,7 +362,7 @@ function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppStat
         <label className="check"><input type="checkbox" checked={reboot} onChange={e => setReboot(e.target.checked)} /> Reboot when finished</label>
         <label className="check danger-text"><input type="checkbox" checked={wifiReset} onChange={e => setWifiReset(e.target.checked)} /> Allow risky stock Home fallback even if Wi-Fi may be reset</label>
         <div className="buttonrow">
-          <button className="primary" disabled={!selected} onClick={() => runOp('/api/provision', { ip: selected, dryRun, remove, reboot, installApps: apps, setLauncher: activeLauncher, allowWiFiReset: wifiReset })}>Run provisioning</button>
+          <button className="primary" disabled={!selected || bloatLoading || !!bloatError} onClick={() => runOp('/api/provision', { ip: selected, dryRun, remove, reboot, installApps: apps, setLauncher: activeLauncher, allowWiFiReset: wifiReset })}>Run provisioning</button>
           <button className="ghost" disabled={!selected} onClick={() => confirm('Restore packages from first backup?') && runOp('/api/restore', { box: selected })}>Restore package backup</button>
         </div>
         <p className="muted">System apps are removed for user 0 where possible and can usually be restored. Stock Home, Settings, and setup recovery remain protected.</p>
