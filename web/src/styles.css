@@ -124,7 +124,7 @@ p { color: var(--muted); line-height: 1.48; }
 .oprow small { grid-column: 1 / -1; }
 .oprow.selected { background: #14271b; border-color: var(--accent2); }
 .status { font-size: 11px; border-radius: 999px; padding: 3px 8px; border: 1px solid var(--line); color: var(--muted); }
-.status.running { color: var(--warn); border-color: rgba(229,201,109,.4); }
+.status.running, .status.warning { color: var(--warn); border-color: rgba(229,201,109,.4); }
 .status.done { color: var(--accent); border-color: rgba(120,214,140,.4); }
 .status.failed { color: var(--danger); border-color: rgba(255,133,133,.4); }
 .logcard { min-height: 65vh; }

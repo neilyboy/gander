@@ -229,16 +229,18 @@ func provision(o ProvisionOpts, log logger) error {
 		time.Sleep(15 * time.Second)
 		log("==> Rebooting")
 		if out, err := a.run(20*time.Second, "reboot"); err != nil {
+			problems = append(problems, fmt.Sprintf("reboot command failed: %v %s", err, strings.TrimSpace(out)))
 			log("  ! reboot command failed: %v %s", err, strings.TrimSpace(out))
 		} else {
 			log("  + reboot command accepted; the box may drop offline for about a minute")
 		}
 	}
 	if len(problems) > 0 {
+		msg := "provisioning finished with warnings: " + strings.Join(problems, "; ")
 		log("Done with warnings: %s", strings.Join(problems, "; "))
-	} else {
-		log("Done.")
+		return warningErr(msg)
 	}
+	log("Done.")
 	return nil
 }
 

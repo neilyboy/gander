@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -16,6 +17,12 @@ type Operation struct {
 	FinishedAt int64    `json:"finishedAt,omitempty"`
 	Logs       []string `json:"logs"`
 }
+
+type operationWarning struct{ message string }
+
+func (e *operationWarning) Error() string { return e.message }
+
+func warningErr(message string) error { return &operationWarning{message: message} }
 
 var ops = struct {
 	sync.Mutex
@@ -47,7 +54,12 @@ func startOperation(kind string, fn func(logger) error) Operation {
 		ops.Lock()
 		defer ops.Unlock()
 		op.FinishedAt = time.Now().UnixMilli()
-		if err != nil {
+		var warning *operationWarning
+		if errors.As(err, &warning) {
+			op.Status = "warning"
+			op.Error = err.Error()
+			op.Logs = append(op.Logs, "WARNING: "+err.Error())
+		} else if err != nil {
 			op.Status = "failed"
 			op.Error = err.Error()
 			op.Logs = append(op.Logs, "ERROR: "+err.Error())
