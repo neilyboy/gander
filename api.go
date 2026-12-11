@@ -370,14 +370,18 @@ func registerAPI(mux *http.ServeMux) {
 			if err != nil {
 				return err
 			}
-			installed, err := installCatalogApps(a, body.Apps, body.DryRun, log)
-			if err != nil {
-				return err
-			}
+			installed, installErr := installCatalogApps(a, body.Apps, body.DryRun, log)
 			if body.DryRun {
-				return nil
+				return installErr
 			}
-			return configureInstalledPlayers(a, body.Box, installed, log)
+			configErr := configureInstalledPlayers(a, body.Box, installed, log)
+			if installErr != nil && configErr != nil {
+				return fmt.Errorf("%v; %v", installErr, configErr)
+			}
+			if installErr != nil {
+				return installErr
+			}
+			return configErr
 		})
 		opJSON(w, op)
 	})

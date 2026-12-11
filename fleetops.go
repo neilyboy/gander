@@ -260,9 +260,13 @@ func enforceDesiredState(ip string, desired []string, log logger) error {
 		return nil
 	}
 	log("%s missing desired apps: %s", ip, strings.Join(missing, ", "))
-	installed, err := installCatalogApps(a, missing, false, log)
-	if err != nil {
-		return err
+	installed, installErr := installCatalogApps(a, missing, false, log)
+	configErr := configureInstalledPlayers(a, ip, installed, log)
+	if installErr != nil && configErr != nil {
+		return fmt.Errorf("%v; %v", installErr, configErr)
 	}
-	return configureInstalledPlayers(a, ip, installed, log)
+	if installErr != nil {
+		return installErr
+	}
+	return configErr
 }

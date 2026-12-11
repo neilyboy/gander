@@ -270,7 +270,20 @@ func configureTumbleTV(a ADB, box BoxRecord, log logger) error {
 }
 
 func configureInstalledPlayers(a ADB, boxID string, installed map[string]string, log logger) error {
-	if _, ok := installed["tumbletv"]; !ok {
+	pkg := installed["tumbletv"]
+	if pkg == "" {
+		if app, ok := catalogAppByID("tumbletv"); ok {
+			pkg = app.PackageName
+		}
+	}
+	if pkg == "" {
+		pkg = "tv.vanilla.live"
+	}
+	present, err := packageInstalledForUser(a, pkg)
+	if err != nil {
+		return fmt.Errorf("checking whether TumbleTV is installed: %v", err)
+	}
+	if !present {
 		return nil
 	}
 	box, found := boxByID(boxID)
