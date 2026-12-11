@@ -307,7 +307,10 @@ func restore(ip string, log logger) error {
 	log("==> Restoring from %s", filepath.Base(b))
 	data, _ := os.ReadFile(b)
 	backup := parsePackageBackup(string(data))
-	now, _ := packages(a, "")
+	now, err := packages(a, "")
+	if err != nil {
+		return fmt.Errorf("reading current package state: %v", err)
+	}
 	failures := []string{}
 	ordered := make([]string, 0, len(backup.all))
 	for p := range backup.all {
