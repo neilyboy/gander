@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -377,7 +378,8 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		w.Header().Set("Content-Disposition", "attachment")
+		filename := filepath.Base(path)
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 		http.ServeFile(w, r, path)
 	})
 	mux.HandleFunc("POST /api/configs/delete", func(w http.ResponseWriter, r *http.Request) {
