@@ -304,15 +304,25 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   }
 }
 
+type ProvisionPlan = { remove?: string[]; apps?: string[]; launcher?: string; dryRun?: boolean; reboot?: boolean; wifiReset?: boolean };
+const provisionPlanKey = 'gander-provision-plan';
+function loadProvisionPlan(): ProvisionPlan {
+  try { return JSON.parse(sessionStorage.getItem(provisionPlanKey) || '{}') as ProvisionPlan; } catch { return {}; }
+}
+
 function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppState; selected: string; setSelected: (s: string) => void; runOp: (path: string, body: any) => Promise<void> }) {
+  const [initialPlan] = useState(loadProvisionPlan);
   const [bloat, setBloat] = useState<BloatPkg[]>([]);
-  const [remove, setRemove] = useState<string[]>([]);
-  const [apps, setApps] = useState<string[]>(['qlauncher']);
-  const [launcher, setLauncher] = useState('qlauncher');
-  const [dryRun, setDryRun] = useState(true);
-  const [reboot, setReboot] = useState(false);
-  const [wifiReset, setWifiReset] = useState(false);
+  const [remove, setRemove] = useState<string[]>(initialPlan.remove || []);
+  const [apps, setApps] = useState<string[]>(initialPlan.apps || ['qlauncher']);
+  const [launcher, setLauncher] = useState(initialPlan.launcher ?? 'qlauncher');
+  const [dryRun, setDryRun] = useState(initialPlan.dryRun ?? true);
+  const [reboot, setReboot] = useState(initialPlan.reboot ?? false);
+  const [wifiReset, setWifiReset] = useState(initialPlan.wifiReset ?? false);
   useEffect(() => { api<BloatPkg[]>('/api/bloat').then(setBloat).catch(() => { }); }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem(provisionPlanKey, JSON.stringify({ remove, apps, launcher, dryRun, reboot, wifiReset })); } catch { }
+  }, [remove, apps, launcher, dryRun, reboot, wifiReset]);
   function toggle(list: string[], set: (v: string[]) => void, id: string) { set(list.includes(id) ? list.filter(x => x !== id) : [...list, id]); }
   return <>
     <section className="hero compact"><div><h1>Provision a box</h1><p>Backup first, remove reversible bloat, install current FOSS releases, and optionally set a launcher.</p></div></section>
