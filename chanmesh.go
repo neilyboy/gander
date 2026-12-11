@@ -370,6 +370,9 @@ func configureTumbleTV(a ADB, box BoxRecord, log logger) error {
 }
 
 func configureInstalledPlayers(a ADB, boxID string, installed map[string]string, log logger) error {
+	if _, selected := installed["tumbletv"]; !selected {
+		return nil
+	}
 	pkg := installed["tumbletv"]
 	if pkg == "" {
 		if app, ok := catalogAppByID("tumbletv"); ok {
