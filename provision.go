@@ -194,18 +194,22 @@ func provision(o ProvisionOpts, log logger) error {
 			}
 		}
 		if o.SetLauncher != "" {
-			pkg := installed[o.SetLauncher]
-			if pkg == "" {
-				if app, ok := catalogAppByID(o.SetLauncher); ok {
-					pkg = app.PackageName
+			if o.DryRun {
+				log("  [dry run] make %s the home screen", o.SetLauncher)
+			} else {
+				pkg := installed[o.SetLauncher]
+				if pkg == "" {
+					if app, ok := catalogAppByID(o.SetLauncher); ok {
+						pkg = app.PackageName
+					}
 				}
-			}
-			if pkg == "" {
-				return fmt.Errorf("launcher %s is not installed or its package is unknown", o.SetLauncher)
-			}
-			log("==> Making %s the home screen", o.SetLauncher)
-			if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
-				return err
+				if pkg == "" {
+					return fmt.Errorf("launcher %s is not installed or its package is unknown", o.SetLauncher)
+				}
+				log("==> Making %s the home screen", o.SetLauncher)
+				if err := forceHome(a, pkg, do, o.AllowWiFiReset, log); err != nil {
+					return err
+				}
 			}
 		}
 	}
