@@ -223,6 +223,7 @@ func desiredStateCheck(ip string, desired []string) ([]string, error) {
 	for _, id := range desired {
 		app, ok := catalogAppByID(id)
 		if !ok || app.PackageName == "" {
+			missing = append(missing, id)
 			continue
 		}
 		out, _ := a.sh("pm", "path", app.PackageName)
