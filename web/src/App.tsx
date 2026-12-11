@@ -520,6 +520,7 @@ function ConfigsPage({ state, selected, runOp, notify }: { state: AppState; sele
 function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadState: () => Promise<void>; notify: (s: string) => void }) {
   const [cm, setCm] = useState<ChanMeshSettings>({ sharedDeviceName: 'gander-shared' });
   const [adapter, setAdapter] = useState<ConfigAdapter | null>(null);
+  const [editingExistingAdapter, setEditingExistingAdapter] = useState(false);
   const [extensionsText, setExtensionsText] = useState('');
   const [searchDirsText, setSearchDirsText] = useState('');
   useEffect(() => { api<ChanMeshSettings>('/api/settings/chanmesh').then(setCm).catch(() => { }); }, []);
@@ -535,11 +536,13 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
   function lines(value: string) { return value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
   function editAdapter(item: ConfigAdapter) {
     setAdapter({ ...item, extensions: [...item.extensions], searchDirs: [...item.searchDirs] });
+    setEditingExistingAdapter(true);
     setExtensionsText(item.extensions.join(', '));
     setSearchDirsText(item.searchDirs.join('\n'));
   }
   function newAdapter() {
     setAdapter({ id: '', name: '', appId: 'misc', enabled: true, extensions: [], searchDirs: ['/sdcard/Download'], remoteDir: '/sdcard/Download/Gander' });
+    setEditingExistingAdapter(false);
     setExtensionsText('');
     setSearchDirsText('/sdcard/Download');
   }
@@ -550,6 +553,7 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
       await api('/api/config-adapters/save', { ...adapter, extensions: lines(extensionsText), searchDirs: lines(searchDirsText) });
       await loadState();
       setAdapter(null);
+      setEditingExistingAdapter(false);
       notify('Config adapter saved');
     } catch (err) { notify((err as Error).message); }
   }
@@ -598,7 +602,7 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
         <div className="grid two">
           <div>
             <label>Name<input required value={adapter.name} onChange={e => setAdapter({ ...adapter, name: e.target.value })} /></label>
-            <label>Adapter ID<input value={adapter.id} disabled={!!adapter.id} onChange={e => setAdapter({ ...adapter, id: e.target.value })} placeholder="derived from name when blank" /></label>
+            <label>Adapter ID<input value={adapter.id} disabled={editingExistingAdapter} onChange={e => setAdapter({ ...adapter, id: e.target.value })} placeholder="derived from name when blank" /></label>
             <label>Library app/folder ID<input required value={adapter.appId} onChange={e => setAdapter({ ...adapter, appId: e.target.value })} placeholder="qlauncher, owntv, misc…" /></label>
             <label>Extensions<input required value={extensionsText} onChange={e => setExtensionsText(e.target.value)} placeholder=".qlbackup, .qltheme" /></label>
             <label className="check"><input type="checkbox" checked={adapter.enabled} onChange={e => setAdapter({ ...adapter, enabled: e.target.checked })} /> Enabled</label>
@@ -612,7 +616,7 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
             <label>Automation<select value={adapter.automation || ''} onChange={e => setAdapter({ ...adapter, automation: e.target.value })}><option value="">None</option><option value="qlauncher">QLauncher password import</option></select></label>
           </div>
         </div>
-        <div className="buttonrow"><button className="primary">Save adapter</button><button type="button" className="ghost" onClick={() => setAdapter(null)}>Cancel</button></div>
+        <div className="buttonrow"><button className="primary">Save adapter</button><button type="button" className="ghost" onClick={() => { setAdapter(null); setEditingExistingAdapter(false); }}>Cancel</button></div>
       </form>
     </section>}
   </>;
