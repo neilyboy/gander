@@ -543,4 +543,4 @@ func restore(ip string, log logger) error {
 
 // Google TV loops on a setup-recovery screen without its stock home, so these always stay.
 var stockHomes = []string{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"}
-var neverRemove = append([]string{"com.google.android.tungsten.setupwraith", "com.android.tv.settings"}, stockHomes...)
+var neverRemove = append([]string{"com.google.android.tungsten.setupwraith", "com.android.tv.settings", "com.android.settings"}, stockHomes...)
