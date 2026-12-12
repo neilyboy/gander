@@ -30,3 +30,25 @@ func TestInitialPasswordCannotBeReplaced(t *testing.T) {
 		t.Fatalf("second setup error = %v", err)
 	}
 }
+
+func TestPasswordChangeRotatesSessionSecret(t *testing.T) {
+	dir := t.TempDir()
+	a := newAuth(dir)
+	if err := a.setInitialPassword("old-password"); err != nil {
+		t.Fatal(err)
+	}
+	before := a.sign("9999999999")
+	if err := a.setPassword("new-password"); err != nil {
+		t.Fatal(err)
+	}
+	if a.check("old-password") || !a.check("new-password") {
+		t.Fatal("password verification did not rotate")
+	}
+	if after := a.sign("9999999999"); after == before {
+		t.Fatal("session secret did not rotate")
+	}
+	reloaded := newAuth(dir)
+	if !reloaded.check("new-password") {
+		t.Fatal("reloaded auth does not accept new password")
+	}
+}

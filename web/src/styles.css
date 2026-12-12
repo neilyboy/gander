@@ -148,3 +148,5 @@ p { color: var(--muted); line-height: 1.48; }
   .tr, .filetable .tr, .adaptertable .tr { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(3, 1fr); }
 }
+
+.card.narrow{max-width:680px}

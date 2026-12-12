@@ -52,7 +52,7 @@ function fmtSize(n: number) {
 function cx(...parts: Array<string | false | undefined>) { return parts.filter(Boolean).join(' '); }
 
 const tabs = [
-  ['fleet', 'Fleet'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations']
+  ['fleet', 'Fleet'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
 type Tab = typeof tabs[number][0];
 
@@ -139,6 +139,7 @@ export default function App() {
       {tab === 'configs' && <ConfigsPage state={state} selected={selected} runOp={runOp} notify={notify} />}
       {tab === 'integrations' && <IntegrationsPage state={state} loadState={loadState} notify={notify} />}
       {tab === 'operations' && <OperationsPage operations={operations} />}
+      {tab === 'security' && <SecurityPage notify={notify} />}
       {selectedBox && tab !== 'operations' && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
     </main>
   </div>;
@@ -619,6 +620,37 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
         <div className="buttonrow"><button className="primary">Save adapter</button><button type="button" className="ghost" onClick={() => { setAdapter(null); setEditingExistingAdapter(false); }}>Cancel</button></div>
       </form>
     </section>}
+  </>;
+}
+
+function SecurityPage({ notify }: { notify: (s: string) => void }) {
+  const [current, setCurrent] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (password !== confirm) { setError('New passwords do not match.'); return; }
+    try {
+      await api('/api/auth/password', { current, password });
+      setCurrent(''); setPassword(''); setConfirm('');
+      notify('Gander password changed; other signed-in browsers were signed out');
+    } catch (e) { setError((e as Error).message); }
+  }
+  return <>
+    <section className="hero compact"><div><h1>Security</h1><p>Manage access to this local Gander console.</p></div></section>
+    <section className="card narrow">
+      <h2>Change console password</h2>
+      <p className="muted">Your current browser stays signed in. Other signed-in browsers are invalidated because Gander rotates its session secret when the password changes.</p>
+      <form onSubmit={submit}>
+        <label>Current password<input autoFocus type="password" value={current} onChange={e => setCurrent(e.target.value)} required /></label>
+        <label>New password<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} required /></label>
+        <label>Confirm new password<input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} minLength={8} required /></label>
+        {error && <div className="error">{error}</div>}
+        <button className="primary">Change password</button>
+      </form>
+    </section>
   </>;
 }
 
