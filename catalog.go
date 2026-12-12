@@ -44,6 +44,8 @@ var releaseCache = struct {
 	at    map[string]time.Time
 }{items: map[string]ghRelease{}, at: map[string]time.Time{}}
 
+var downloadFileMu sync.Mutex
+
 func catalogAppByID(id string) (CatalogApp, bool) {
 	for _, app := range loadState().Catalog {
 		if app.ID == id {
@@ -220,6 +222,9 @@ func catalogStatuses() []CatalogStatus {
 }
 
 func downloadFile(url, dir string) (string, error) {
+	downloadFileMu.Lock()
+	defer downloadFileMu.Unlock()
+
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("User-Agent", "gander")
 	client := &http.Client{Timeout: 10 * time.Minute}
@@ -239,16 +244,26 @@ func downloadFile(url, dir string) (string, error) {
 		name = "app.apk"
 	}
 	path := filepath.Join(dir, name)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(dir, ".download-*")
 	if err != nil {
 		return "", err
 	}
+	tmp := f.Name()
 	_, copyErr := io.Copy(f, io.LimitReader(resp.Body, 512<<20))
 	closeErr := f.Close()
-	if copyErr != nil {
-		return "", copyErr
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(tmp)
+		return "", fmt.Errorf("download incomplete: %v %v", copyErr, closeErr)
 	}
-	return path, closeErr
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
 }
 
 func extractAPKFromZip(path string) (string, error) {
