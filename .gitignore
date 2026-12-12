@@ -1,0 +1,19 @@
+# Runtime state
+*.log
+.gander/
+
+# Go
+/gander
+/gander.exe
+*.test
+coverage.out
+
+# Frontend dependencies/build output. placeholder.txt stays committed so Go embed compiles.
+web/node_modules/
+web/dist/*
+!web/dist/placeholder.txt
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
