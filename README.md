@@ -1,35 +1,144 @@
 # Gander
 
-Gander is a self-hosted, local-first control plane for Android TV and Google TV boxes. It pairs with boxes over wireless ADB, shows the fleet at a glance, reversibly removes factory bloat, tracks open-source app releases, installs APKs, manages reusable configuration backups, and provides browser-based remote control.
+**Local-first Android TV fleet control, without the cloud account circus.**
+
+Gander pairs with Android TV and Google TV boxes over wireless ADB, shows every box at a glance, reversibly removes factory bloat, tracks open-source app releases, installs the right APK for each device, manages reusable configuration backups, and provides browser-based remote control.
 
 The name is intentional: take a gander at every box without walking into the other room.
 
-## Principles
+[![CI](https://github.com/neilyboy/gander/actions/workflows/ci.yml/badge.svg)](https://github.com/neilyboy/gander/actions/workflows/ci.yml)
+[![Docker image](https://github.com/neilyboy/gander/actions/workflows/docker.yml/badge.svg)](https://github.com/neilyboy/gander/actions/workflows/docker.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-- **Local-first:** no cloud account, no telemetry, no required external service.
-- **FOSS catalog:** curated default entries are free and open-source. Paid unlocks, subscription apps, piracy sources, and grey-market IPTV services are out of scope.
-- **Safe provisioning:** backups happen before debloat; system removal is per-user and reversible where Android permits it; stock Home, Settings, and setup recovery are protected.
-- **Separation of concerns:** Gander manages boxes, apps, and configuration. IPTV aggregation/catalog cleanup belongs in tools such as ChanMesh; playback belongs in apps such as TumbleTV, OwnTV, or OpenTV.
-- **Honest automation:** Gander only silently imports settings where an app exposes a proven import mechanism. Otherwise it stages files and tells you what still requires confirmation on the TV.
+![Gander fleet overview](docs/assets/gander-fleet.png)
 
-## Current feature set
+## Contents
 
-- Android 11+ wireless-debugging pairing and ADB mDNS rediscovery.
-- Fleet inventory with groups, deep scans, foreground app, model/Android/ABI, Wi-Fi signal, and screenshot tiles.
-- Browser remote control: D-pad, OK, Back, Home, Menu, Play/Pause, text input, wake, sleep, reboot, launch, and restart.
-- Reversible debloat using a curated package profile, with package-list backup and restore.
-- Dynamic app catalog editable from the web UI:
-  - GitHub repository or direct APK URL;
-  - latest-release and prerelease fallback;
-  - APK asset matching and ABI-aware selection;
-  - package-name learning from downloaded APKs;
-  - dependency expansion;
-  - manual desired-state enforcement.
-- Seeded open-source launcher/player candidates including QLauncher, LTvLauncher, Arc Launcher, Lounge, TumbleTV, OwnTV, OpenTV, Tiviate, Tellybox, Jellyfin, and TV File Picker.
-- Config artifact library with upload/download/delete, explicit user-editable capture/staging/import adapters, generic staging to `/sdcard/Download/Gander`, and a proven automated QLauncher encrypted export/import path.
-- Optional ChanMesh integration that can create or rotate device credentials, validate them, and inject the Xtream source only into catalog players explicitly configured with a supported config protocol.
-- Operation log center for long-running provisioning, installation, remote-control, and config jobs.
-- Embedded React UI served by one Go binary.
+- [Why Gander](#why-gander)
+- [Feature tour](#feature-tour)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [First box onboarding](#first-box-onboarding)
+- [Everyday workflows](#everyday-workflows)
+- [App catalog and release tracking](#app-catalog-and-release-tracking)
+- [Configuration library and adapters](#configuration-library-and-adapters)
+- [ChanMesh and player integration](#chanmesh-and-player-integration)
+- [Safety model](#safety-model)
+- [Privacy and security](#privacy-and-security)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Roadmap](#roadmap)
+
+## Why Gander
+
+| Problem | Gander's answer |
+|---|---|
+| A new box needs debloating, launcher selection, apps, and settings | Run one inspected provisioning flow with backups first |
+| Several boxes need the same app update | Track the GitHub release once and enforce desired state per box |
+| A box dies and needs replacement | Reuse the catalog, config artifacts, and box/group desired state |
+| Someone needs help in another room or house | Use live screenshots and browser remote control from the LAN |
+| IPTV tools keep becoming coupled together | Keep playlist aggregation, playback, and fleet control independent |
+
+Gander is deliberately **not** an IPTV provider, playlist editor, media server, or player. It is the control plane that keeps boxes reproducible.
+
+## Feature tour
+
+<details open>
+<summary><strong>Fleet overview and onboarding</strong></summary>
+
+![Fleet overview](docs/assets/gander-fleet.png)
+
+- Android 11+ wireless-debugging pairing.
+- ADB mDNS rediscovery for changing wireless-debugging ports.
+- Box names, groups, model/Android/ABI metadata, foreground app, Wi-Fi signal, and screenshot tiles.
+- Deep scans only when requested; screenshots do not intentionally wake sleeping TVs.
+</details>
+
+<details>
+<summary><strong>Reversible debloat and provisioning</strong></summary>
+
+![Provisioning](docs/assets/gander-provision.png)
+
+- Queries the selected box live instead of presenting a static uninstall list.
+- Separates third-party apps, curated factory bloat, and nonessential launchable system apps.
+- Protects stock Home, Settings, setup/recovery, Play Store, and core Google services.
+- Backs up package state first; user-installed apps are backed up as APK artifacts before removal.
+- Restores recently removed apps or the original package-state backup where Android permits it.
+</details>
+
+<details>
+<summary><strong>Open-source app catalog</strong></summary>
+
+![App catalog](docs/assets/gander-apps.png)
+
+- Add apps from the web UI using a GitHub repository or direct APK URL.
+- Follow stable releases or prereleases per entry.
+- Match assets by name and ABI; learn package names from downloaded APKs.
+- Expand dependencies and enforce desired apps manually.
+- Keep same-version replacement policy explicit per catalog entry.
+</details>
+
+<details>
+<summary><strong>Configuration library</strong></summary>
+
+![Config library](docs/assets/gander-configs.png)
+
+- File-manager-style artifact library grouped by app/folder.
+- Upload arbitrary files manually even when no capture adapter claims their extension.
+- Pull supported exports from a box with timestamped versions.
+- Download, delete, stage, or push artifacts back to a selected box.
+</details>
+
+<details>
+<summary><strong>Optional integrations</strong></summary>
+
+![Integrations](docs/assets/gander-integrations.png)
+
+- ChanMesh is optional; Gander remains useful without it.
+- Box-specific device logins can override the shared login when separate policies matter.
+- Player configuration is enabled only on catalog entries explicitly marked with a supported protocol.
+- Config file adapters are user-editable rather than hidden hardcoded special cases.
+</details>
+
+<details>
+<summary><strong>Operation audit center</strong></summary>
+
+![Operations](docs/assets/gander-operations.png)
+
+- Long-running work runs as auditable operations.
+- Live logs show provisioning, app installation, remote control, and configuration capture/push progress.
+- Partial app-install problems are warnings instead of silent success.
+</details>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser[Browser console] --> Gander[Gander server]
+    Gander -->|wireless ADB| Boxes[Android TV / Google TV fleet]
+    Gander -->|release metadata| GitHub[GitHub releases]
+    Gander -->|optional device credential setup| ChanMesh[ChanMesh]
+    ChanMesh -->|Xtream/M3U source| Player[TumbleTV or another player]
+    Gander -->|explicit config intent| Player
+    Gander --> Files[(Encrypted local state\nAPK/cache/config library)]
+```
+
+### Repository map
+
+| Path | Responsibility |
+|---|---|
+| `main.go` | server startup, embedded SPA, shared helpers |
+| `adb.go` | platform-tools bootstrap, pairing, connect, mDNS discovery |
+| `provision.go` | inspect, backup, debloat, restore, provisioning workflow |
+| `home.go` | launcher activation and safe QLauncher Home override logic |
+| `fleetops.go` | fleet scans, screenshots, remote input, desired state |
+| `catalog.go` | release discovery, asset selection, APK cache/install |
+| `chanmesh.go` | optional managed ChanMesh credentials and player configuration |
+| `configs.go` | config artifact library and adapter-driven capture/staging/import |
+| `qlauncher_auto.go` | validated QLauncher UI automation |
+| `auth.go` | first-run password, signed sessions, throttling |
+| `state.go` | small embedded JSON state store and seeded public catalog |
+| `web/` | React/TypeScript frontend |
 
 ## Quick start
 
@@ -46,16 +155,16 @@ services:
       - gander-data:/data
     environment:
       - GANDER_DATA=/data
-      # Optional, increases GitHub release API rate limits:
+      # Optional; increases GitHub release API rate limits:
       # - GITHUB_TOKEN=github_pat_...
 
 volumes:
   gander-data:
 ```
 
-Host networking is recommended because ADB mDNS discovery and wireless-debugging connections are LAN-oriented. If you prefer port mapping, publish port `8780` and understand that mDNS discovery may not work inside the container.
+Host networking is recommended because ADB mDNS discovery and wireless-debugging connections are LAN-oriented. If you prefer port mapping, publish port `8780`, but mDNS discovery may not work inside the container.
 
-The container stores generated ADB keys under `/data` so they survive restarts. To reuse keys already authorized on your boxes, mount them read-only and point adb at them, ensuring the container user can read the private key:
+To reuse ADB keys already authorized on your boxes:
 
 ```yaml
     volumes:
@@ -64,6 +173,8 @@ The container stores generated ADB keys under `/data` so they survive restarts. 
     environment:
       - ADB_VENDOR_KEYS=/adb-keys/adbkey
 ```
+
+The container stores generated ADB keys under `/data` so they survive restarts.
 
 ### Build and run locally
 
@@ -79,33 +190,118 @@ go run . --listen 0.0.0.0 --port 8780
 
 Open `http://<server>:8780/` from the LAN and create the console password. Runtime state is stored in `~/.config/gander` by default; override it with `--data` or `GANDER_DATA`.
 
-## Pairing a box
+## First box onboarding
 
 1. On the TV, enable developer options.
 2. Enable **Wireless debugging**.
 3. Open **Pair device with pairing code**.
 4. Enter the popup IP:port and six-digit code in Gander.
-5. Close the popup, return to the wireless-debugging screen, and connect using the IP or IP:port shown there. Gander can often rediscover the changing port through ADB mDNS.
+5. Close the popup, return to the wireless-debugging screen, and connect using the IP or IP:port shown there.
+6. Inspect the box, name it, optionally assign a group, then run a dry-run provision before changing anything.
 
-## Debloat safety model
+Gander can often rediscover the changing wireless-debugging port through ADB mDNS after the initial pair.
 
-Gander uses `pm uninstall -k --user 0` for protected system packages where possible, leaving the system image intact and allowing restoration through `cmd package install-existing --user 0`. It writes a package-list backup before provisioning.
+## Everyday workflows
 
-The stock launcher, Settings, and setup recovery packages are deliberately protected. The seeded QLauncher catalog entry uses its accessibility-service Home override first, because disabling Google setup/Home packages can delete a setup-package-owned Wi-Fi network on some Google TV boxes. That automation is visible and editable on the catalog entry; the riskier stock-Home fallback requires explicit consent in the UI.
+### Clean a new box
 
-## App catalog notes
+1. Select the box.
+2. Open **Provision**.
+3. Review the live safe-to-remove package list.
+4. Run a dry run first.
+5. Remove only what you recognize.
+6. Keep the backup artifacts; they are the rollback path.
 
-The seeded catalog is a shortlist, not an endorsement. Evaluate IPTV players for playback reliability, EPG behavior, backup portability, update cadence, license, and how well they expose automation interfaces. TumbleTV is included as one open-source option among several rather than as a mandatory default.
+### Update one app everywhere
 
-GitHub's unauthenticated API rate limit is low. Set `GITHUB_TOKEN` on the server for reliable release checks. The token only needs read access to public repositories.
+1. Open **Apps**.
+2. Confirm the catalog entry points at the correct GitHub repository and asset pattern.
+3. Select the desired apps for the fleet or box.
+4. Run **Enforce desired apps** on the target boxes.
+5. Watch the operation log and verify the installed package/version.
 
-## ChanMesh boundary
+### Stage a configuration file
 
-ChanMesh can remain the IPTV catalog/playlist brain. Gander's role is narrower: create or reuse a managed device credential, validate it through the player API, and push the resulting Xtream server URL/username/password into supported IPTV players. Box-facing URLs must be LAN or otherwise box-reachable addresses; localhost is rejected because the box would interpret it as itself.
+1. Open **Configs**.
+2. Upload the file into the appropriate app/folder.
+3. Select the target box.
+4. Push the artifact.
+5. If an adapter has a proven import activity, Gander opens it; otherwise the file is staged under `/sdcard/Download/Gander` for manual import.
 
-Player injection is explicit and catalog-driven. The seeded TumbleTV entry uses the `tumbletv-config` protocol and the `tv.vanilla.live/.MainActivity` component; turning that protocol off on the catalog entry disables injection without removing either app. When injection runs, Gander first verifies that the installed APK hash exactly matches the catalog-managed build so credentials are not sent to an unexpected binary. Additional players should only use a config protocol after that interface is documented or empirically proven.
+## App catalog and release tracking
 
-By default boxes share `gander-shared`, matching a single-household trust model. The Integrations page can assign a box-specific username when a ChanMesh device needs its own category, adult-content, playback, or revocation policy. Managed player passwords are encrypted in Gander's state file using the same authenticated-encryption pattern as the ChanMesh admin password.
+The seeded catalog is a shortlist, not an endorsement. It includes open-source launcher/player candidates such as QLauncher, LTvLauncher, Arc Launcher, Lounge, TumbleTV, OwnTV, OpenTV, Tiviate, Tellybox, Jellyfin, and TV File Picker.
+
+Evaluate IPTV players for playback reliability, EPG behavior, backup portability, update cadence, license, and whether they expose a documented automation interface. TumbleTV is included as one open-source option, not as a mandatory default.
+
+GitHub's unauthenticated API rate limit is low. Set `GITHUB_TOKEN` on the server for reliable release checks; it only needs read access to public repositories.
+
+## Configuration library and adapters
+
+Config adapters answer four questions:
+
+| Question | Adapter field |
+|---|---|
+| Which files belong to this adapter? | `extensions` |
+| Where should Gander look on the box? | `searchDirs` |
+| Where should pushed files be staged? | `remoteDir` |
+| Is there a proven import/automation path? | `packageMatch`, `importActivity`, `automation` |
+
+Adapter paths must be canonical paths under `/sdcard/`. Extensions are matched longest-first, and pulls only use adapters that explicitly scan the directory being read. The QLauncher encrypted export/import path is seeded because it has been validated; other apps should be added only after their import behavior is proven.
+
+## ChanMesh and player integration
+
+ChanMesh can remain the IPTV catalog/playlist brain. Gander's narrower role is to create or reuse a managed device credential, validate it through the player API, and push the resulting Xtream server URL/username/password into supported IPTV players.
+
+Important boundaries:
+
+- This integration is optional and disabled when ChanMesh auto-sync is off.
+- Player injection is catalog-driven. The seeded TumbleTV entry uses the `tumbletv-config` protocol and `tv.vanilla.live/.MainActivity` component.
+- Gander verifies that the configured activity belongs to the verified package.
+- Before credentials are sent, the installed APK hash must exactly match the catalog-managed release.
+- Box-facing URLs must be reachable by the TV; localhost is rejected because the box would interpret it as itself.
+- Boxes can share one device login or use box-specific usernames for separate ChanMesh policies.
+
+Managed player passwords and the ChanMesh admin password are encrypted at rest in Gander's state file using authenticated encryption. Gander redacts them from API responses.
+
+## Safety model
+
+| Action | Safety behavior |
+|---|---|
+| System debloat | Uses per-user removal where possible; system image remains intact |
+| User-app removal | Backs up the APK before uninstalling so restore can reinstall it |
+| Launcher replacement | Uses QLauncher's accessibility-service override first |
+| Stock Home fallback | Requires explicit consent because setup-package ownership can affect Wi-Fi on some boxes |
+| Credential injection | Refuses unexpected packages, unsigned/mismatched builds, or cross-package config activities |
+| Downloads | Writes catalog downloads atomically so concurrent fleet operations cannot install partial APKs |
+| Screenshots | Does not intentionally wake boxes merely to make the dashboard look alive |
+
+## Privacy and security
+
+- No cloud account, telemetry, analytics, or external control service.
+- Password setup is local-first; sessions use signed HTTP-only cookies.
+- Login attempts are throttled.
+- State and secrets stay in the configured data directory.
+- HTTP is appropriate only on a trusted LAN or behind your own TLS/reverse-proxy boundary. Use HTTPS when exposing Gander outside a trusted network.
+- Keep `/data` private. It contains ADB keys, session-signing material, encrypted integration secrets, APKs, and configuration artifacts.
+
+## Troubleshooting
+
+### A box paired but will not connect
+
+Android often uses a different port for the pairing popup and the main wireless-debugging service. Close the pairing popup, return to the wireless-debugging screen, and use the main IP:port. Gander's mDNS scan can often discover it.
+
+### GitHub release checks fail
+
+Unauthenticated GitHub API limits are low. Set `GITHUB_TOKEN` in the container/server environment.
+
+### An app refuses to update because of a signature conflict
+
+Android is protecting the existing app data. Gander does not automatically delete the app. Export what you can, uninstall deliberately, reinstall the signed build, then restore supported configuration.
+
+### The stock launcher or Wi-Fi behaves strangely after a launcher change
+
+Do not disable stock setup/Home packages casually. On some Google TV boxes the setup package owns the initial saved Wi-Fi network. Prefer the accessibility-service launcher path and keep the risky fallback opt-in.
 
 ## Development
 
@@ -122,29 +318,15 @@ npm run build
 
 During frontend development, run Vite with `npm run dev`; it proxies `/api` to `127.0.0.1:8780`.
 
-## Repository layout
-
-- `main.go` — server startup, embedded SPA, shared helpers
-- `adb.go` — platform-tools bootstrap, pairing, connect, mDNS discovery
-- `provision.go` — inspect, backup, debloat, restore, provisioning workflow
-- `home.go` — launcher activation and safe QLauncher Home override logic
-- `fleetops.go` — fleet scans, screenshots, remote input, desired state
-- `catalog.go` — release discovery, asset selection, APK cache/install
-- `chanmesh.go` — managed ChanMesh device credentials and catalog-driven player configuration injection
-- `configs.go` — config artifact library and adapter-driven capture/staging/import workflows
-- `qlauncher_auto.go` — validated QLauncher UI automation
-- `auth.go` — first-run password, signed sessions, throttling
-- `state.go` — small embedded JSON state store and seeded public catalog
-- `web/` — React/TypeScript frontend
-
 ## Roadmap
 
 - SQLite or another embedded relational store with migrations.
 - Golden-box configuration templates and one-pass replacement-box restore.
 - Rollout rings and scheduled desired-state repair.
 - Additional documented player credential/config protocols beyond the initial TumbleTV-compatible adapter.
+- Deeper per-app preference export/restore automation where apps expose a safe interface.
 - Live video streaming where ADB/device support permits it.
-- Signed release binaries and image publishing.
+- Signed server release binaries in addition to the published container image.
 
 ## License
 
