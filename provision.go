@@ -84,7 +84,7 @@ func inspect(a ADB) (BoxInfo, error) {
 	}
 	sort.Strings(info.UserApps)
 	info.Debloat = debloatCandidateList(pkgs, user, launchablePackages(a), info.Homes)
-	info.HasBackup = len(packageBackups(info.Serial)) > 0
+	info.HasBackup = len(packageBackups(backupLookupPrefixes(a, info.Serial)...)) > 0
 	return info, nil
 }
 
@@ -517,13 +517,47 @@ func packageCommandFailed(out string) bool {
 	return strings.Contains(lower, "failure") || strings.Contains(lower, "error") || strings.Contains(lower, "not installed") || strings.Contains(lower, "doesn't exist") || strings.Contains(lower, "unknown package")
 }
 
-func packageBackups(serial string) []string {
-	if serial == "" {
-		return nil
+func packageBackups(prefixes ...string) []string {
+	seen := map[string]bool{}
+	matches := []string{}
+	for _, prefix := range prefixes {
+		if prefix == "" {
+			continue
+		}
+		m, _ := filepath.Glob(filepath.Join(backupDir(), prefix+"-*.packages.txt"))
+		for _, path := range m {
+			if !seen[path] {
+				seen[path] = true
+				matches = append(matches, path)
+			}
+		}
 	}
-	m, _ := filepath.Glob(filepath.Join(backupDir(), serial+"-*.packages.txt"))
-	sort.Strings(m)
-	return m
+	sort.Strings(matches)
+	return matches
+}
+
+func backupLookupPrefixes(a ADB, serial string) []string {
+	out := []string{}
+	add := func(prefix string) {
+		prefix = strings.TrimSpace(strings.ReplaceAll(prefix, "\r", ""))
+		if prefix == "" {
+			return
+		}
+		for _, existing := range out {
+			if existing == prefix {
+				return
+			}
+		}
+		out = append(out, prefix)
+	}
+	add(serial)
+	for _, property := range []string{"ro.serialno", "ro.boot.serialno"} {
+		raw, _ := a.sh("getprop", property)
+		add(raw)
+		add(normalizedSerial(raw))
+	}
+	add(strings.NewReplacer(":", "_", ".", "_").Replace(a.target))
+	return out
 }
 
 func restore(ip string, latest bool, log logger) error {
@@ -532,7 +566,7 @@ func restore(ip string, latest bool, log logger) error {
 		return err
 	}
 	serial := adbDeviceSerial(a)
-	backups := packageBackups(serial)
+	backups := packageBackups(backupLookupPrefixes(a, serial)...)
 	if len(backups) == 0 {
 		return errors.New("no backup found for this box on this computer")
 	}

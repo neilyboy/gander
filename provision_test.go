@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestParsePackageBackupTracksDisabledPackages(t *testing.T) {
 	backup := parsePackageBackup("# gander-package-backup-v1\n# enabled\npackage:com.enabled\n# disabled\npackage:com.disabled\n")
@@ -19,6 +23,28 @@ func TestParseLegacyPackageBackup(t *testing.T) {
 	backup := parsePackageBackup("package:com.one\npackage:com.two\n")
 	if backup.explicit || !backup.enabled["com.one"] || !backup.enabled["com.two"] {
 		t.Fatalf("legacy backup did not retain enabled fallback: %#v", backup)
+	}
+}
+
+func TestPackageBackupsAcceptLegacyAndEndpointPrefixes(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+	if err := os.MkdirAll(backupDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"unknown-20261220-110000.packages.txt",
+		"boot-42-20261220-110000.packages.txt",
+		"192_0_2_20_5555-20261220-110000.packages.txt",
+	} {
+		if err := os.WriteFile(filepath.Join(backupDir(), name), []byte("package:com.example\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := packageBackups("boot-42", "unknown", "192_0_2_20_5555")
+	if len(got) != 3 {
+		t.Fatalf("packageBackups() found %d backups: %#v", len(got), got)
 	}
 }
 
