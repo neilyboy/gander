@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -193,6 +194,73 @@ func adbConnect(a ADB, target string) (string, error) {
 	return a.run(20*time.Second, "connect", target)
 }
 
+func persistentADBTarget(target, servicePort string) string {
+	host, currentPort, err := net.SplitHostPort(strings.TrimSpace(target))
+	if err != nil || host == "" {
+		return ""
+	}
+	servicePort = strings.TrimSpace(servicePort)
+	port, err := strconv.Atoi(servicePort)
+	if err != nil || port < 1 || port > 65535 || servicePort == currentPort {
+		return ""
+	}
+	return net.JoinHostPort(host, servicePort)
+}
+
+// preferPersistentADBTarget moves a working wireless-debugging connection to the
+// box's firmware-owned TCP port when one is already exposed. Android's wireless-
+// debugging port is ephemeral; on the Onn boxes the USB-debugging adb daemon keeps
+// service.adb.tcp.port open across reboots, so remembering that port avoids a dead
+// box entry after the first reboot.
+func preferPersistentADBTarget(a ADB, log func(string)) ADB {
+	_, currentPort, _ := net.SplitHostPort(a.target)
+	ephemeralNotice := func() {
+		if currentPort != "" && currentPort != "5555" {
+			log("This box is using Android's ephemeral wireless-debugging port; on boxes that support persistent network adb, enable USB debugging too so Gander can use port 5555.")
+		}
+	}
+	usbEnabled, err := a.sh("settings", "get", "global", "adb_enabled")
+	if err != nil || strings.TrimSpace(usbEnabled) != "1" {
+		ephemeralNotice()
+		return a
+	}
+	servicePort, err := a.sh("getprop", "service.adb.tcp.port")
+	if err != nil {
+		return a
+	}
+	fixed := persistentADBTarget(a.target, servicePort)
+	if fixed == "" {
+		ephemeralNotice()
+		return a
+	}
+	probe := ADB{path: a.path}
+	_, _ = adbConnect(probe, fixed)
+	probe.target = fixed
+	for i := 0; i < 6; i++ {
+		state, _ := probe.run(5*time.Second, "get-state")
+		if strings.TrimSpace(state) == "device" {
+			log(fmt.Sprintf("Using persistent adb port %s instead of ephemeral port %s", fixed, a.target))
+			return probe
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return a
+}
+
+func adbConnectFailed(out string) bool {
+	return strings.Contains(out, "failed") || strings.Contains(out, "cannot")
+}
+
+func rememberRetargetedBox(original, actual string) {
+	if original == actual {
+		return
+	}
+	if _, ok := boxByID(original); !ok {
+		return
+	}
+	_ = upsertBox(BoxRecord{ID: actual, Address: actual})
+}
+
 // connect runs `adb connect` and waits until the box authorizes this computer.
 func connect(ip string, log func(string)) (ADB, error) {
 	path := findADB()
@@ -209,8 +277,21 @@ func connect(ip string, log func(string)) (ADB, error) {
 		return ADB{}, errors.New("enter the box's IP address")
 	}
 	a := ADB{path: path}
+	requestedTarget := t
 	out, _ := adbConnect(a, t)
-	if strings.Contains(out, "failed") || strings.Contains(out, "cannot") {
+	if adbConnectFailed(out) {
+		host, currentPort, _ := net.SplitHostPort(t)
+		if host != "" && currentPort != "5555" {
+			persistent := net.JoinHostPort(host, "5555")
+			persistentOut, _ := adbConnect(a, persistent)
+			if !adbConnectFailed(persistentOut) {
+				log(fmt.Sprintf("The saved wireless-debugging port is stale; using persistent adb port %s", persistent))
+				t = persistent
+				out = persistentOut
+			}
+		}
+	}
+	if adbConnectFailed(out) {
 		// Wireless debugging uses an ephemeral port. If a remembered IP:port went stale,
 		// find the box's current _adb-tls-connect mDNS announcement by IP and try that.
 		host, _, _ := net.SplitHostPort(t)
@@ -227,7 +308,7 @@ func connect(ip string, log func(string)) (ADB, error) {
 		log(fmt.Sprintf("The saved port changed; using the current wireless-debugging port %s", found))
 		t = found
 		out, _ = adbConnect(a, t)
-		if strings.Contains(out, "failed") || strings.Contains(out, "cannot") {
+		if adbConnectFailed(out) {
 			return ADB{}, fmt.Errorf("could not reach %s: %s", t, strings.TrimSpace(out))
 		}
 	}
@@ -237,7 +318,9 @@ func connect(ip string, log func(string)) (ADB, error) {
 		st, _ := a.run(5*time.Second, "get-state")
 		st = strings.TrimSpace(st)
 		if st == "device" {
-			return a, nil
+			connected := preferPersistentADBTarget(a, log)
+			rememberRetargetedBox(requestedTarget, connected.target)
+			return connected, nil
 		}
 		if !asked {
 			log("Waiting for the box... on the TV choose \"Always allow from this computer\" and press OK.")

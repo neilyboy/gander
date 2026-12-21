@@ -25,6 +25,39 @@ func TestMergeCatalogSeedsPreservesCustomApp(t *testing.T) {
 	}
 }
 
+func TestUpsertBoxMatchesSerialAcrossEphemeralAndPersistentPorts(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-1", Name: "Living Room", Group: "downstairs"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-1", Model: "Test Box"}); err != nil {
+		t.Fatal(err)
+	}
+
+	state := loadState()
+	if len(state.Boxes) != 1 {
+		t.Fatalf("expected one merged box, got %+v", state.Boxes)
+	}
+	box := state.Boxes[0]
+	if box.Address != "192.0.2.20:5555" || box.ID != "192.0.2.20:5555" {
+		t.Fatalf("box was not updated to persistent target: %+v", box)
+	}
+	if box.Name != "Living Room" || box.Group != "downstairs" {
+		t.Fatalf("box metadata was not preserved: %+v", box)
+	}
+}
+
+func TestSameBoxRecordKeepsDifferentSerialsDistinct(t *testing.T) {
+	a := BoxRecord{Address: "192.0.2.20:37123", Serial: "serial-1"}
+	b := BoxRecord{Address: "192.0.2.20:5555", Serial: "serial-2"}
+	if sameBoxRecord(a, b) {
+		t.Fatal("different serials behind one host must not merge")
+	}
+}
+
 func TestSecretRoundTrip(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()

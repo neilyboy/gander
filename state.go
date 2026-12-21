@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,13 +254,37 @@ func boxByID(id string) (BoxRecord, bool) {
 	return BoxRecord{}, false
 }
 
+func boxHost(address string) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(address))
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(address)
+}
+
+func sameBoxRecord(existing, rec BoxRecord) bool {
+	if rec.ID != "" && (existing.ID == rec.ID || existing.Address == rec.ID) {
+		return true
+	}
+	if rec.Address != "" && (existing.Address == rec.Address || existing.ID == rec.Address) {
+		return true
+	}
+	if existing.Serial != "" && rec.Serial != "" {
+		return existing.Serial == rec.Serial
+	}
+	// Older records may predate serial capture. Falling back to the host still
+	// collapses ephemeral/fixed adb endpoints for one LAN box, while two different
+	// serials behind the same NAT host are kept distinct above.
+	return boxHost(existing.Address) != "" && boxHost(existing.Address) == boxHost(rec.Address)
+}
+
 func upsertBox(rec BoxRecord) error {
 	return mutateState(func(s *AppState) error {
 		if rec.ID == "" {
 			rec.ID = rec.Address
 		}
 		for i := range s.Boxes {
-			if s.Boxes[i].ID == rec.ID || s.Boxes[i].Address == rec.Address {
+			if sameBoxRecord(s.Boxes[i], rec) {
 				if rec.Name == "" {
 					rec.Name = s.Boxes[i].Name
 				}
