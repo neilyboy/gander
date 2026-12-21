@@ -210,8 +210,8 @@ func persistentADBTarget(target, servicePort string) string {
 func adbDeviceSerial(a ADB) string {
 	for _, property := range []string{"ro.serialno", "ro.boot.serialno"} {
 		serial, err := a.sh("getprop", property)
-		serial = strings.TrimSpace(strings.ReplaceAll(serial, "\r", ""))
-		if err == nil && serial != "" && serial != "unknown" {
+		serial = normalizedSerial(serial)
+		if err == nil && serial != "" {
 			return serial
 		}
 	}

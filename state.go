@@ -163,9 +163,20 @@ func mergeCatalogSeeds(in []CatalogApp) []CatalogApp {
 	return out
 }
 
+func normalizedSerial(serial string) string {
+	serial = strings.TrimSpace(strings.ReplaceAll(serial, "\r", ""))
+	if serial == "" || strings.EqualFold(serial, "unknown") {
+		return ""
+	}
+	return serial
+}
+
 func normalizeState(s AppState) AppState {
 	if s.Boxes == nil {
 		s.Boxes = []BoxRecord{}
+	}
+	for i := range s.Boxes {
+		s.Boxes[i].Serial = normalizedSerial(s.Boxes[i].Serial)
 	}
 	s.Catalog = mergeCatalogSeeds(s.Catalog)
 	if s.StateVersion < 2 {
@@ -374,6 +385,17 @@ func upsertBox(rec BoxRecord) error {
 	return mutateState(func(s *AppState) error {
 		if rec.ID == "" {
 			rec.ID = rec.Address
+		}
+		rec.Serial = normalizedSerial(rec.Serial)
+		for _, existing := range s.Boxes {
+			exactTarget := (rec.ID != "" && (existing.ID == rec.ID || existing.Address == rec.ID)) ||
+				(rec.Address != "" && (existing.Address == rec.Address || existing.ID == rec.Address))
+			if exactTarget && existing.Serial != "" && rec.Serial == "" {
+				return fmt.Errorf("%s is already saved with a serial, but this device did not report one; refusing to replace identity information", rec.Address)
+			}
+			if exactTarget && existing.Serial != "" && rec.Serial != "" && existing.Serial != rec.Serial {
+				return fmt.Errorf("%s is already saved for a different box; forgetting or rediscovering that conflicting record is required before saving this one", rec.Address)
+			}
 		}
 		matched := map[int]bool{}
 		for i := range s.Boxes {

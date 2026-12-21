@@ -89,6 +89,54 @@ func TestUpsertBoxCollapsesSerialDuplicates(t *testing.T) {
 	}
 }
 
+func TestUpsertBoxRejectsDifferentSerialAtExactTarget(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-a", Name: "Bedroom"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-b", Name: "Living Room"}); err != nil {
+		t.Fatal(err)
+	}
+	err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-b", Name: "Living Room"})
+	if err == nil {
+		t.Fatal("expected exact-target serial conflict to reject upsert")
+	}
+
+	state := loadState()
+	if len(state.Boxes) != 2 || state.Boxes[0].Serial != "serial-a" || state.Boxes[1].Serial != "serial-b" {
+		t.Fatalf("conflicting upsert mutated state: %+v", state.Boxes)
+	}
+}
+
+func TestUpsertBoxRejectsMissingSerialWhenSavedHasIdentity(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555"}); err == nil {
+		t.Fatal("expected missing device serial to reject replacement of an identified box")
+	}
+	if got := loadState().Boxes[0].Serial; got != "serial-a" {
+		t.Fatalf("missing-serial upsert mutated identity to %q", got)
+	}
+}
+
+func TestNormalizeStateTreatsUnknownSerialAsMissing(t *testing.T) {
+	if got := normalizedSerial("unknown"); got != "" {
+		t.Fatalf("normalizedSerial(unknown) = %q", got)
+	}
+	state := normalizeState(AppState{Boxes: []BoxRecord{{Serial: "unknown"}}})
+	if state.Boxes[0].Serial != "" {
+		t.Fatalf("placeholder serial was not cleared: %+v", state.Boxes[0])
+	}
+}
+
 func TestRetargetBoxRecordUpdatesExactSourceOnly(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()
