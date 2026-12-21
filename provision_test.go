@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func TestParseLegacyPackageBackup(t *testing.T) {
 	}
 }
 
-func TestPackageBackupsAcceptLegacyAndEndpointPrefixes(t *testing.T) {
+func TestPackageBackupsUseOnlyVerifiedSerialIdentity(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()
 	defer func() { dataDir = old }()
@@ -42,9 +43,15 @@ func TestPackageBackupsAcceptLegacyAndEndpointPrefixes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := packageBackups("boot-42", "unknown", "192_0_2_20_5555")
-	if len(got) != 3 {
-		t.Fatalf("packageBackups() found %d backups: %#v", len(got), got)
+	got := packageBackups("boot-42")
+	if len(got) != 1 || !strings.Contains(got[0], "boot-42-") {
+		t.Fatalf("packageBackups() = %#v", got)
+	}
+	if got := packageBackups("unknown"); len(got) != 0 {
+		t.Fatalf("placeholder serial must not select backups: %#v", got)
+	}
+	if got := packageBackups(""); len(got) != 0 {
+		t.Fatalf("missing serial must not select backups: %#v", got)
 	}
 }
 
