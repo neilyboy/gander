@@ -207,6 +207,17 @@ func persistentADBTarget(target, servicePort string) string {
 	return net.JoinHostPort(host, servicePort)
 }
 
+func adbDeviceSerial(a ADB) string {
+	for _, property := range []string{"ro.serialno", "ro.boot.serialno"} {
+		serial, err := a.sh("getprop", property)
+		serial = strings.TrimSpace(strings.ReplaceAll(serial, "\r", ""))
+		if err == nil && serial != "" && serial != "unknown" {
+			return serial
+		}
+	}
+	return ""
+}
+
 // preferPersistentADBTarget moves a working wireless-debugging connection to the
 // box's firmware-owned TCP port when one is already exposed. Android's wireless-
 // debugging port is ephemeral; on the Onn boxes the USB-debugging adb daemon keeps
@@ -233,14 +244,26 @@ func preferPersistentADBTarget(a ADB, log func(string)) ADB {
 		ephemeralNotice()
 		return a
 	}
+	sourceSerial := adbDeviceSerial(a)
+	if sourceSerial == "" {
+		log(fmt.Sprintf("Not switching to persistent adb port %s because this box did not report a serial for identity verification", fixed))
+		return a
+	}
 	probe := ADB{path: a.path}
 	_, _ = adbConnect(probe, fixed)
 	probe.target = fixed
 	for i := 0; i < 6; i++ {
 		state, _ := probe.run(5*time.Second, "get-state")
 		if strings.TrimSpace(state) == "device" {
-			log(fmt.Sprintf("Using persistent adb port %s instead of ephemeral port %s", fixed, a.target))
-			return probe
+			probeSerial := adbDeviceSerial(probe)
+			if probeSerial == sourceSerial {
+				log(fmt.Sprintf("Using persistent adb port %s instead of ephemeral port %s", fixed, a.target))
+				return probe
+			}
+			if probeSerial != "" {
+				log(fmt.Sprintf("Not using persistent adb port %s because its serial does not match this box", fixed))
+				return a
+			}
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -251,14 +274,32 @@ func adbConnectFailed(out string) bool {
 	return strings.Contains(out, "failed") || strings.Contains(out, "cannot")
 }
 
-func rememberRetargetedBox(original, actual string) {
+func verifyConnectedBoxIdentity(a ADB, savedTarget string) error {
+	rec, ok := boxByID(savedTarget)
+	if !ok {
+		return nil
+	}
+	if rec.Serial == "" {
+		if a.target != savedTarget {
+			return fmt.Errorf("rediscovered %s but the saved box has no serial, so Gander cannot verify that it is the same device", a.target)
+		}
+		return nil
+	}
+	serial := adbDeviceSerial(a)
+	if serial == "" {
+		return fmt.Errorf("connected to %s but could not verify that it is the saved box because the device did not report a serial", a.target)
+	}
+	if serial != rec.Serial {
+		return fmt.Errorf("%s is a different device than the saved box; refusing to use it", a.target)
+	}
+	return nil
+}
+
+func rememberRetargetedBox(original, actual string) error {
 	if original == actual {
-		return
+		return nil
 	}
-	if _, ok := boxByID(original); !ok {
-		return
-	}
-	_ = upsertBox(BoxRecord{ID: actual, Address: actual})
+	return retargetBoxRecord(original, actual)
 }
 
 // connect runs `adb connect` and waits until the box authorizes this computer.
@@ -281,11 +322,11 @@ func connect(ip string, log func(string)) (ADB, error) {
 	out, _ := adbConnect(a, t)
 	if adbConnectFailed(out) {
 		host, currentPort, _ := net.SplitHostPort(t)
-		if host != "" && currentPort != "5555" {
+		if saved, ok := boxByID(t); ok && saved.Serial != "" && host != "" && currentPort != "5555" {
 			persistent := net.JoinHostPort(host, "5555")
 			persistentOut, _ := adbConnect(a, persistent)
 			if !adbConnectFailed(persistentOut) {
-				log(fmt.Sprintf("The saved wireless-debugging port is stale; using persistent adb port %s", persistent))
+				log(fmt.Sprintf("The saved wireless-debugging port is stale; trying persistent adb port %s", persistent))
 				t = persistent
 				out = persistentOut
 			}
@@ -318,8 +359,13 @@ func connect(ip string, log func(string)) (ADB, error) {
 		st, _ := a.run(5*time.Second, "get-state")
 		st = strings.TrimSpace(st)
 		if st == "device" {
+			if err := verifyConnectedBoxIdentity(a, requestedTarget); err != nil {
+				return ADB{}, err
+			}
 			connected := preferPersistentADBTarget(a, log)
-			rememberRetargetedBox(requestedTarget, connected.target)
+			if err := rememberRetargetedBox(requestedTarget, connected.target); err != nil {
+				log(err.Error())
+			}
 			return connected, nil
 		}
 		if !asked {

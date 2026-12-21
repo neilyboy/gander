@@ -73,7 +73,7 @@ export default function App() {
     try {
       const s = await api<AppState>('/api/state');
       setState(s);
-      if (!selected && s.boxes.length) setSelected(s.boxes[0].id);
+      if (!s.boxes.some(b => b.id === selected)) setSelected(s.boxes[0]?.id || '');
     } catch { /* signed out or offline */ }
   }, [selected]);
   const loadOperations = useCallback(async () => {

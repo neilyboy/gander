@@ -65,6 +65,10 @@ shell*service.adb.tcp.port*)
 	echo 5555
 	exit 0
 	;;
+shell*ro.serialno*)
+	echo serial-1
+	exit 0
+	;;
 esac
 exit 1
 `
@@ -113,6 +117,10 @@ shell*service.adb.tcp.port*)
 	echo 5555
 	exit 0
 	;;
+shell*ro.serialno*)
+	echo serial-1
+	exit 0
+	;;
 esac
 exit 1
 `
@@ -124,7 +132,7 @@ exit 1
 	oldDataDir := dataDir
 	dataDir = t.TempDir()
 	defer func() { dataDir = oldDataDir }()
-	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Name: "Living Room"}); err != nil {
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-1", Name: "Living Room"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,6 +146,117 @@ exit 1
 	state := loadState()
 	if len(state.Boxes) != 1 || state.Boxes[0].Address != "192.0.2.20:5555" || state.Boxes[0].Name != "Living Room" {
 		t.Fatalf("state was not retargeted while preserving metadata: %+v", state.Boxes)
+	}
+}
+
+func TestConnectRejectsDifferentSerialAtPersistentFallback(t *testing.T) {
+	dir := t.TempDir()
+	fakeADB := `#!/bin/sh
+while [ "$1" = "-P" ] || [ "$1" = "-s" ]; do shift 2; done
+cmd="$1"
+shift 2>/dev/null || true
+case "$cmd $*" in
+start-server*)
+	exit 0
+	;;
+connect\ *192.0.2.20:37123*)
+	echo 'failed to connect'
+	exit 1
+	;;
+connect\ *192.0.2.20:5555*)
+	echo connected
+	exit 0
+	;;
+get-state*)
+	echo device
+	exit 0
+	;;
+shell*adb_enabled*)
+	echo 1
+	exit 0
+	;;
+shell*service.adb.tcp.port*)
+	echo 5555
+	exit 0
+	;;
+shell*ro.serialno*)
+	echo serial-2
+	exit 0
+	;;
+esac
+exit 1
+`
+	path := filepath.Join(dir, "adb")
+	if err := os.WriteFile(path, []byte(fakeADB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = oldDataDir }()
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-1", Name: "Living Room"}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := connect("192.0.2.20:37123", func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "different device") {
+		t.Fatalf("connect() error = %v, want wrong-device rejection", err)
+	}
+	state := loadState()
+	if state.Boxes[0].Address != "192.0.2.20:37123" {
+		t.Fatalf("wrong-device fallback retargeted state: %+v", state.Boxes[0])
+	}
+}
+
+func TestConnectKeepsEphemeralTargetWhenPersistentSerialDiffers(t *testing.T) {
+	dir := t.TempDir()
+	fakeADB := `#!/bin/sh
+target=""
+while [ "$1" = "-P" ] || [ "$1" = "-s" ]; do
+	if [ "$1" = "-s" ]; then target="$2"; fi
+	shift 2
+done
+cmd="$1"
+shift 2>/dev/null || true
+case "$cmd $*" in
+start-server*)
+	exit 0
+	;;
+connect*)
+	echo connected
+	exit 0
+	;;
+get-state*)
+	echo device
+	exit 0
+	;;
+shell*adb_enabled*)
+	echo 1
+	exit 0
+	;;
+shell*service.adb.tcp.port*)
+	echo 5555
+	exit 0
+	;;
+shell*ro.serialno*)
+	if [ "$target" = "192.0.2.20:5555" ]; then echo serial-2; else echo serial-1; fi
+	exit 0
+	;;
+esac
+exit 1
+`
+	path := filepath.Join(dir, "adb")
+	if err := os.WriteFile(path, []byte(fakeADB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	a, err := connect("192.0.2.20:37123", func(string) {})
+	if err != nil {
+		t.Fatalf("connect() error = %v", err)
+	}
+	if a.target != "192.0.2.20:37123" {
+		t.Fatalf("connect() target = %q, want original verified transport", a.target)
 	}
 }
 

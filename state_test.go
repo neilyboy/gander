@@ -56,6 +56,113 @@ func TestSameBoxRecordKeepsDifferentSerialsDistinct(t *testing.T) {
 	if sameBoxRecord(a, b) {
 		t.Fatal("different serials behind one host must not merge")
 	}
+	if sameBoxRecord(BoxRecord{Address: "192.0.2.20:37123"}, BoxRecord{Address: "192.0.2.20:5555"}) {
+		t.Fatal("host-only matches without verified serials must not merge")
+	}
+}
+
+func TestUpsertBoxCollapsesSerialDuplicates(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := mutateState(func(s *AppState) error {
+		s.Boxes = append(s.Boxes,
+			BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-1", Name: "Living Room", AddedAt: 20},
+			BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-1", Group: "downstairs", AddedAt: 10},
+		)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-1", Model: "Test Box"}); err != nil {
+		t.Fatal(err)
+	}
+
+	state := loadState()
+	if len(state.Boxes) != 1 {
+		t.Fatalf("expected serial duplicates to collapse, got %+v", state.Boxes)
+	}
+	box := state.Boxes[0]
+	if box.Name != "Living Room" || box.Group != "downstairs" || box.AddedAt != 10 {
+		t.Fatalf("collapsed box lost metadata: %+v", box)
+	}
+}
+
+func TestRetargetBoxRecordUpdatesExactSourceOnly(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-a", Name: "Bedroom"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-b", Name: "Living Room"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := retargetBoxRecord("192.0.2.20:37123", "192.0.2.20:15555"); err != nil {
+		t.Fatal(err)
+	}
+
+	state := loadState()
+	if len(state.Boxes) != 2 {
+		t.Fatalf("expected two distinct boxes, got %+v", state.Boxes)
+	}
+	if state.Boxes[0].Address != "192.0.2.20:5555" || state.Boxes[0].Name != "Bedroom" {
+		t.Fatalf("unrelated first box was overwritten: %+v", state.Boxes[0])
+	}
+	if state.Boxes[1].Address != "192.0.2.20:15555" || state.Boxes[1].Name != "Living Room" {
+		t.Fatalf("source box was not retargeted: %+v", state.Boxes[1])
+	}
+}
+
+func TestRetargetBoxRecordRejectsUnverifiedDestinationConflict(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-a", Name: "Bedroom"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-b", Name: "Living Room"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := retargetBoxRecord("192.0.2.20:37123", "192.0.2.20:5555"); err == nil {
+		t.Fatal("expected conflicting destination serial to reject retarget")
+	}
+
+	state := loadState()
+	if state.Boxes[0].Address != "192.0.2.20:5555" || state.Boxes[1].Address != "192.0.2.20:37123" {
+		t.Fatalf("conflicting retarget mutated state: %+v", state.Boxes)
+	}
+}
+
+func TestRetargetBoxRecordMergesVerifiedDuplicate(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+
+	if err := upsertBox(BoxRecord{ID: "192.0.2.20:37123", Address: "192.0.2.20:37123", Serial: "serial-1", Name: "Living Room", AddedAt: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mutateState(func(s *AppState) error {
+		s.Boxes = append(s.Boxes, BoxRecord{ID: "192.0.2.20:5555", Address: "192.0.2.20:5555", Serial: "serial-1", Group: "downstairs", Notes: "duplicate cleanup", AddedAt: 10})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := retargetBoxRecord("192.0.2.20:37123", "192.0.2.20:5555"); err != nil {
+		t.Fatal(err)
+	}
+
+	state := loadState()
+	if len(state.Boxes) != 1 {
+		t.Fatalf("expected verified duplicates to merge, got %+v", state.Boxes)
+	}
+	box := state.Boxes[0]
+	if box.Name != "Living Room" || box.Group != "downstairs" || box.Notes != "duplicate cleanup" || box.AddedAt != 10 {
+		t.Fatalf("merged box lost metadata: %+v", box)
+	}
 }
 
 func TestSecretRoundTrip(t *testing.T) {

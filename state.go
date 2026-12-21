@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"net"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -254,14 +254,6 @@ func boxByID(id string) (BoxRecord, bool) {
 	return BoxRecord{}, false
 }
 
-func boxHost(address string) string {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(address))
-	if err == nil {
-		return host
-	}
-	return strings.TrimSpace(address)
-}
-
 func sameBoxRecord(existing, rec BoxRecord) bool {
 	if rec.ID != "" && (existing.ID == rec.ID || existing.Address == rec.ID) {
 		return true
@@ -269,13 +261,113 @@ func sameBoxRecord(existing, rec BoxRecord) bool {
 	if rec.Address != "" && (existing.Address == rec.Address || existing.ID == rec.Address) {
 		return true
 	}
-	if existing.Serial != "" && rec.Serial != "" {
-		return existing.Serial == rec.Serial
+	return existing.Serial != "" && rec.Serial != "" && existing.Serial == rec.Serial
+}
+
+func mergeBoxRecordMetadata(dst *BoxRecord, src BoxRecord) {
+	if dst.Name == "" {
+		dst.Name = src.Name
 	}
-	// Older records may predate serial capture. Falling back to the host still
-	// collapses ephemeral/fixed adb endpoints for one LAN box, while two different
-	// serials behind the same NAT host are kept distinct above.
-	return boxHost(existing.Address) != "" && boxHost(existing.Address) == boxHost(rec.Address)
+	if dst.Group == "" {
+		dst.Group = src.Group
+	}
+	if len(dst.DesiredApps) == 0 {
+		dst.DesiredApps = src.DesiredApps
+	}
+	if dst.ChanMeshUser == "" {
+		dst.ChanMeshUser = src.ChanMeshUser
+	}
+	if dst.Notes == "" {
+		dst.Notes = src.Notes
+	}
+	if dst.Model == "" {
+		dst.Model = src.Model
+	}
+	if dst.Maker == "" {
+		dst.Maker = src.Maker
+	}
+	if dst.Android == "" {
+		dst.Android = src.Android
+	}
+	if dst.SDK == "" {
+		dst.SDK = src.SDK
+	}
+	if dst.Serial == "" {
+		dst.Serial = src.Serial
+	}
+	if dst.ABI == "" {
+		dst.ABI = src.ABI
+	}
+	if dst.Family == "" {
+		dst.Family = src.Family
+	}
+	if dst.AddedAt == 0 || (src.AddedAt != 0 && src.AddedAt < dst.AddedAt) {
+		dst.AddedAt = src.AddedAt
+	}
+	if dst.LastSeen < src.LastSeen {
+		dst.LastSeen = src.LastSeen
+	}
+}
+
+func boxRecordMatchesTarget(box BoxRecord, target string) bool {
+	return target != "" && (box.ID == target || box.Address == target)
+}
+
+// retargetBoxRecord updates the exact record whose endpoint moved. Unlike an
+// upsert keyed only by the destination, it will not overwrite an unrelated box
+// that happens to share a forwarded host. Exact duplicate records are merged
+// only when their serials prove they are the same device.
+func retargetBoxRecord(original, actual string) error {
+	if original == actual || original == "" || actual == "" {
+		return nil
+	}
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	s := loadStateLocked()
+	source := -1
+	matched := map[int]bool{}
+	for i, box := range s.Boxes {
+		if boxRecordMatchesTarget(box, original) {
+			if source == -1 {
+				source = i
+			} else {
+				matched[i] = true
+			}
+		}
+	}
+	if source == -1 {
+		return nil
+	}
+	for i, box := range s.Boxes {
+		if i != source && boxRecordMatchesTarget(box, actual) {
+			matched[i] = true
+		}
+	}
+	canonical := s.Boxes[source]
+	for i, box := range s.Boxes {
+		if !matched[i] {
+			continue
+		}
+		if canonical.Serial == "" || box.Serial == "" || canonical.Serial != box.Serial {
+			return fmt.Errorf("cannot retarget %s to %s because a conflicting box record cannot be verified as the same device", original, actual)
+		}
+		mergeBoxRecordMetadata(&canonical, box)
+	}
+	canonical.ID = actual
+	canonical.Address = actual
+	canonical.UpdatedAt = time.Now().UnixMilli()
+	out := make([]BoxRecord, 0, len(s.Boxes))
+	for i, box := range s.Boxes {
+		if matched[i] {
+			continue
+		}
+		if i == source {
+			box = canonical
+		}
+		out = append(out, box)
+	}
+	s.Boxes = out
+	return saveStateLocked(s)
 }
 
 func upsertBox(rec BoxRecord) error {
@@ -283,29 +375,28 @@ func upsertBox(rec BoxRecord) error {
 		if rec.ID == "" {
 			rec.ID = rec.Address
 		}
+		matched := map[int]bool{}
 		for i := range s.Boxes {
 			if sameBoxRecord(s.Boxes[i], rec) {
-				if rec.Name == "" {
-					rec.Name = s.Boxes[i].Name
-				}
-				if rec.Group == "" {
-					rec.Group = s.Boxes[i].Group
-				}
-				if len(rec.DesiredApps) == 0 {
-					rec.DesiredApps = s.Boxes[i].DesiredApps
-				}
-				if rec.ChanMeshUser == "" {
-					rec.ChanMeshUser = s.Boxes[i].ChanMeshUser
-				}
-				if rec.Notes == "" {
-					rec.Notes = s.Boxes[i].Notes
-				}
-				if rec.AddedAt == 0 {
-					rec.AddedAt = s.Boxes[i].AddedAt
-				}
-				s.Boxes[i] = rec
-				return nil
+				matched[i] = true
+				mergeBoxRecordMetadata(&rec, s.Boxes[i])
 			}
+		}
+		if len(matched) > 0 {
+			out := make([]BoxRecord, 0, len(s.Boxes)-len(matched)+1)
+			inserted := false
+			for i, box := range s.Boxes {
+				if matched[i] {
+					if !inserted {
+						out = append(out, rec)
+						inserted = true
+					}
+					continue
+				}
+				out = append(out, box)
+			}
+			s.Boxes = out
+			return nil
 		}
 		if rec.AddedAt == 0 {
 			rec.AddedAt = time.Now().UnixMilli()
