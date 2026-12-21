@@ -1,0 +1,72 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestADBCommandArgsUsePrivateServerPort(t *testing.T) {
+	t.Setenv("GANDER_ADB_SERVER_PORT", "")
+	a := ADB{target: "192.0.2.10:5555"}
+	got := a.commandArgs("shell", "echo ok")
+	want := []string{"-P", "15037", "-s", "192.0.2.10:5555", "shell", "echo ok"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commandArgs() = %#v, want %#v", got, want)
+	}
+}
+
+func TestADBServerPortCanBeOverridden(t *testing.T) {
+	t.Setenv("GANDER_ADB_SERVER_PORT", "16037")
+	a := ADB{}
+	got := a.commandArgs("devices")
+	want := []string{"-P", "16037", "devices"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commandArgs() = %#v, want %#v", got, want)
+	}
+}
+
+func TestPairRestartsGanderADBServerAfterUnknownHostService(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "server-restarted")
+	t.Setenv("PAIR_TEST_MARKER", marker)
+	fakeADB := `#!/bin/sh
+while [ "$1" = "-P" ] || [ "$1" = "-s" ]; do shift 2; done
+case "$1" in
+kill-server)
+	: > "$PAIR_TEST_MARKER"
+	exit 0
+	;;
+start-server)
+	exit 0
+	;;
+pair)
+	if [ -f "$PAIR_TEST_MARKER" ]; then
+		echo 'Successfully paired'
+		exit 0
+	fi
+	echo 'error: unknown host service'
+	exit 1
+	;;
+esac
+exit 1
+`
+	path := filepath.Join(dir, "adb")
+	if err := os.WriteFile(path, []byte(fakeADB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	out, err := pair("192.0.2.20:37123", "123456")
+	if err != nil {
+		t.Fatalf("pair() error = %v, output %q", err, out)
+	}
+	if !strings.Contains(out, "Successfully paired") {
+		t.Fatalf("pair() output = %q", out)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("adb server was not restarted: %v", err)
+	}
+}

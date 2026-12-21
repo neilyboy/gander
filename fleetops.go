@@ -31,11 +31,7 @@ type fleetBoxDetails struct {
 func (a ADB) runBytes(timeout time.Duration, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	full := args
-	if a.target != "" {
-		full = append([]string{"-s", a.target}, args...)
-	}
-	out, err := exec.CommandContext(ctx, a.path, full...).Output()
+	out, err := exec.CommandContext(ctx, a.path, a.commandArgs(args...)...).Output()
 	if err != nil {
 		return nil, err
 	}
@@ -45,11 +41,7 @@ func (a ADB) runBytes(timeout time.Duration, args ...string) ([]byte, error) {
 func (a ADB) streamStdout(timeout time.Duration, w io.Writer, args ...string) (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	full := args
-	if a.target != "" {
-		full = append([]string{"-s", a.target}, args...)
-	}
-	cmd := exec.CommandContext(ctx, a.path, full...)
+	cmd := exec.CommandContext(ctx, a.path, a.commandArgs(args...)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return 0, err
