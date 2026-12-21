@@ -164,6 +164,8 @@ volumes:
 
 Host networking is recommended because ADB mDNS discovery and wireless-debugging connections are LAN-oriented. If you prefer port mapping, publish port `8780`, but mDNS discovery may not work inside the container.
 
+Gander uses its own adb server on port `15037` so it does not accidentally talk to an older or incompatible adb server already running on the host's port `5037`. Set `GANDER_ADB_SERVER_PORT` if port `15037` is already in use.
+
 To reuse ADB keys already authorized on your boxes:
 
 ```yaml
@@ -286,6 +288,10 @@ Managed player passwords and the ChanMesh admin password are encrypted at rest i
 - Keep `/data` private. It contains ADB keys, session-signing material, encrypted integration secrets, APKs, and configuration artifacts.
 
 ## Troubleshooting
+
+### Pairing fails with `unknown host service`
+
+This is a local adb-server mismatch, not a bad pairing code. Use a current Gander image; it isolates Gander's adb server from the host adb server and retries once after restarting only Gander's server. Keep the TV pairing popup open while retrying because pairing ports and codes expire quickly.
 
 ### A box paired but will not connect
 

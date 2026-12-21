@@ -114,14 +114,28 @@ type ADB struct {
 	target string
 }
 
+// adbServerPort keeps Gander's adb server separate from a server already running
+// on the host. That matters when the container uses host networking: localhost:5037
+// otherwise reaches the host's potentially older or differently built adb server.
+func adbServerPort() string {
+	if port := strings.TrimSpace(os.Getenv("GANDER_ADB_SERVER_PORT")); port != "" {
+		return port
+	}
+	return "15037"
+}
+
+func (a ADB) commandArgs(args ...string) []string {
+	full := []string{"-P", adbServerPort()}
+	if a.target != "" {
+		full = append(full, "-s", a.target)
+	}
+	return append(full, args...)
+}
+
 func (a ADB) run(timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	full := args
-	if a.target != "" {
-		full = append([]string{"-s", a.target}, args...)
-	}
-	out, err := exec.CommandContext(ctx, a.path, full...).CombinedOutput()
+	out, err := exec.CommandContext(ctx, a.path, a.commandArgs(args...)...).CombinedOutput()
 	s := strings.ReplaceAll(string(out), "\r", "")
 	if err != nil && strings.TrimSpace(s) != "" {
 		err = fmt.Errorf("%s", strings.TrimSpace(s))
@@ -274,6 +288,14 @@ func discoverADB(path string) []discoveredADBDevice {
 	return found
 }
 
+func restartADBServer(a ADB) {
+	// Gander uses its own server port, so this does not kill adb sessions owned by
+	// the host or by other tools.
+	_, _ = a.run(5*time.Second, "kill-server")
+	time.Sleep(250 * time.Millisecond)
+	_, _ = a.run(10*time.Second, "start-server")
+}
+
 // pair runs `adb pair` for Android 11+ wireless debugging ("Pair device with pairing code").
 func pair(hostport, code string) (string, error) {
 	path := findADB()
@@ -288,8 +310,20 @@ func pair(hostport, code string) (string, error) {
 	if !strings.Contains(hostport, ":") || len(code) < 6 {
 		return "", errors.New("enter the IP:port and 6-digit code shown in the pairing popup")
 	}
-	out, _ := ADB{path: path}.run(30*time.Second, "pair", hostport, code)
+	a := ADB{path: path}
+	out, _ := a.run(30*time.Second, "pair", hostport, code)
 	out = strings.TrimSpace(out)
+	if strings.Contains(out, "unknown host service") {
+		restartADBServer(a)
+		retried, _ := a.run(30*time.Second, "pair", hostport, code)
+		retried = strings.TrimSpace(retried)
+		if strings.Contains(retried, "Successfully paired") {
+			return retried, nil
+		}
+		if retried != "" {
+			out += "\nafter restarting Gander's adb server: " + retried
+		}
+	}
 	if !strings.Contains(out, "Successfully paired") {
 		return out, fmt.Errorf("pairing failed: %s", out)
 	}

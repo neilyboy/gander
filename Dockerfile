@@ -14,8 +14,14 @@ COPY . .
 COPY --from=web /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/gander .
 
-FROM alpine:3.21
-RUN apk add --no-cache android-tools ca-certificates tzdata && adduser -D -H -u 10001 gander && mkdir -p /data && chown gander:gander /data
+FROM debian:trixie-slim
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data \
+    && groupadd --system --gid 10001 gander \
+    && useradd --system --uid 10001 --gid gander --home-dir /data --shell /usr/sbin/nologin gander \
+    && chown gander:gander /data
 COPY --from=backend /out/gander /usr/local/bin/gander
 USER gander
 EXPOSE 8780
