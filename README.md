@@ -195,13 +195,13 @@ Open `http://<server>:8780/` from the LAN and create the console password. Runti
 ## First box onboarding
 
 1. On the TV, enable developer options.
-2. Enable **Wireless debugging**.
+2. Enable **Wireless debugging** for the initial pairing. If the firmware supports persistent network adb — the Onn Google TV boxes do — also enable **USB debugging** even though no USB cable is attached.
 3. Open **Pair device with pairing code**.
 4. Enter the popup IP:port and six-digit code in Gander.
 5. Close the popup, return to the wireless-debugging screen, and connect using the IP or IP:port shown there.
 6. Inspect the box, name it, optionally assign a group, then run a dry-run provision before changing anything.
 
-Gander can often rediscover the changing wireless-debugging port through ADB mDNS after the initial pair.
+Wireless debugging uses an ephemeral port. When USB debugging exposes the box's persistent TCP adb port, Gander automatically prefers and remembers that port instead; the Onn boxes commonly use `5555` across reboots. Otherwise Gander can often rediscover the changing wireless-debugging port through ADB mDNS after the initial pair.
 
 ## Everyday workflows
 
@@ -296,6 +296,8 @@ This is a local adb-server mismatch, not a bad pairing code. Use a current Gande
 ### A box paired but will not connect
 
 Android often uses a different port for the pairing popup and the main wireless-debugging service. Close the pairing popup, return to the wireless-debugging screen, and use the main IP:port. Gander's mDNS scan can often discover it.
+
+If a box disappears only after reboot, check whether Gander remembered an ephemeral wireless-debugging port. On boxes with persistent network adb, enable **USB debugging** as well as wireless debugging and reconnect using the bare IP or persistent `:5555` address. Current Gander versions automatically prefer that persistent port when the box exposes it.
 
 ### GitHub release checks fail
 

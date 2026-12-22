@@ -53,7 +53,7 @@ func homeApps(a ADB) []string {
 
 func inspect(a ADB) (BoxInfo, error) {
 	prop := func(k string) string { v, _ := a.sh("getprop", k); return v }
-	info := BoxInfo{Target: a.target, Name: deviceName(a), Model: prop("ro.product.model"), Maker: prop("ro.product.manufacturer"), Android: prop("ro.build.version.release"), SDK: prop("ro.build.version.sdk"), Serial: prop("ro.serialno"), ABI: prop("ro.product.cpu.abi")}
+	info := BoxInfo{Target: a.target, Name: deviceName(a), Model: prop("ro.product.model"), Maker: prop("ro.product.manufacturer"), Android: prop("ro.build.version.release"), SDK: prop("ro.build.version.sdk"), Serial: adbDeviceSerial(a), ABI: prop("ro.product.cpu.abi")}
 	sc, _ := a.sh("settings", "get", "secure", "user_setup_complete")
 	info.SetupDone = sc == "1"
 	pkgs, err := packages(a, "")
@@ -242,6 +242,9 @@ func provision(o ProvisionOpts, log logger) error {
 			return err
 		}
 		log("  saved %s", b)
+		if info.Serial == "" {
+			log("  this box did not report a unique serial; that backup is retained for manual recovery but will not be selected automatically")
+		}
 	}
 
 	log("==> Removing apps (per-user, reversible)")
@@ -517,7 +520,11 @@ func packageCommandFailed(out string) bool {
 	return strings.Contains(lower, "failure") || strings.Contains(lower, "error") || strings.Contains(lower, "not installed") || strings.Contains(lower, "doesn't exist") || strings.Contains(lower, "unknown package")
 }
 
+// packageBackups intentionally uses only a verified serial identity. Placeholder
+// serials and endpoint-based fallback filenames are not unique enough to select
+// automatically when a box may have been replaced or an address reused.
 func packageBackups(serial string) []string {
+	serial = normalizedSerial(serial)
 	if serial == "" {
 		return nil
 	}
@@ -531,7 +538,7 @@ func restore(ip string, latest bool, log logger) error {
 	if err != nil {
 		return err
 	}
-	serial, _ := a.sh("getprop", "ro.serialno")
+	serial := adbDeviceSerial(a)
 	backups := packageBackups(serial)
 	if len(backups) == 0 {
 		return errors.New("no backup found for this box on this computer")

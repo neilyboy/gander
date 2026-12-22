@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestParsePackageBackupTracksDisabledPackages(t *testing.T) {
 	backup := parsePackageBackup("# gander-package-backup-v1\n# enabled\npackage:com.enabled\n# disabled\npackage:com.disabled\n")
@@ -19,6 +24,34 @@ func TestParseLegacyPackageBackup(t *testing.T) {
 	backup := parsePackageBackup("package:com.one\npackage:com.two\n")
 	if backup.explicit || !backup.enabled["com.one"] || !backup.enabled["com.two"] {
 		t.Fatalf("legacy backup did not retain enabled fallback: %#v", backup)
+	}
+}
+
+func TestPackageBackupsUseOnlyVerifiedSerialIdentity(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+	if err := os.MkdirAll(backupDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"unknown-20261220-110000.packages.txt",
+		"boot-42-20261220-110000.packages.txt",
+		"192_0_2_20_5555-20261220-110000.packages.txt",
+	} {
+		if err := os.WriteFile(filepath.Join(backupDir(), name), []byte("package:com.example\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := packageBackups("boot-42")
+	if len(got) != 1 || !strings.Contains(got[0], "boot-42-") {
+		t.Fatalf("packageBackups() = %#v", got)
+	}
+	if got := packageBackups("unknown"); len(got) != 0 {
+		t.Fatalf("placeholder serial must not select backups: %#v", got)
+	}
+	if got := packageBackups(""); len(got) != 0 {
+		t.Fatalf("missing serial must not select backups: %#v", got)
 	}
 }
 

@@ -73,7 +73,7 @@ export default function App() {
     try {
       const s = await api<AppState>('/api/state');
       setState(s);
-      if (!selected && s.boxes.length) setSelected(s.boxes[0].id);
+      if (!s.boxes.some(b => b.id === selected)) setSelected(s.boxes[0]?.id || '');
     } catch { /* signed out or offline */ }
   }, [selected]);
   const loadOperations = useCallback(async () => {
@@ -262,7 +262,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
       <div className="card">
         <h2>Add a box</h2>
         <div className="steps">
-          <div><b>1</b><span>Enable developer options and wireless debugging on the TV.</span></div>
+          <div><b>1</b><span>Enable developer options, wireless debugging, and USB debugging (no USB cable needed) on the TV.</span></div>
           <div><b>2</b><span>Open “Pair device with pairing code”, then pair here.</span></div>
           <div><b>3</b><span>Connect using the IP or IP:port shown on the main wireless debugging screen.</span></div>
         </div>
