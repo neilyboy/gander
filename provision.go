@@ -603,6 +603,12 @@ func restore(ip string, latest bool, log logger) error {
 	return nil
 }
 
-// Google TV loops on a setup-recovery screen without its stock home, so these always stay.
+// Google TV loops on a setup-recovery screen without its stock home or setup-completion components, so these always stay.
 var stockHomes = []string{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher"}
-var neverRemove = append([]string{"com.google.android.tungsten.setupwraith", "com.android.tv.settings", "com.android.settings"}, stockHomes...)
+var neverRemove = append([]string{
+	"com.google.android.tungsten.setupwraith",
+	"com.google.android.partnersetup",
+	"com.onn.tv.setup.customization",
+	"com.android.tv.settings",
+	"com.android.settings",
+}, stockHomes...)

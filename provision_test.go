@@ -68,12 +68,14 @@ func TestDebloatCandidatesAreLiveAndConservative(t *testing.T) {
 	all := map[string]bool{
 		"com.example.user": true, "com.netflix.ninja": true, "com.factory.game": true,
 		"com.android.vending": true, "com.android.tv.settings": true, "com.android.settings": true, "com.google.android.apps.tv.launcherx": true,
+		"com.google.android.partnersetup": true, "com.onn.tv.setup.customization": true,
 		"com.core.system": true,
 	}
 	user := map[string]bool{"com.example.user": true}
 	launchable := map[string]bool{
 		"com.example.user": true, "com.netflix.ninja": true, "com.factory.game": true,
 		"com.android.vending": true, "com.android.tv.settings": true, "com.android.settings": true, "com.google.android.apps.tv.launcherx": true,
+		"com.google.android.partnersetup": true, "com.onn.tv.setup.customization": true,
 	}
 	got := debloatCandidateList(all, user, launchable, []string{"com.google.android.apps.tv.launcherx"})
 	seen := map[string]string{}
@@ -86,7 +88,7 @@ func TestDebloatCandidatesAreLiveAndConservative(t *testing.T) {
 	if seen["com.netflix.ninja"] != "Curated factory bloat" || seen["com.factory.game"] != "Launchable system app" {
 		t.Fatalf("factory candidates missing or misclassified: %#v", got)
 	}
-	for _, blocked := range []string{"com.android.vending", "com.android.tv.settings", "com.android.settings", "com.google.android.apps.tv.launcherx", "com.core.system"} {
+	for _, blocked := range []string{"com.android.vending", "com.android.tv.settings", "com.android.settings", "com.google.android.apps.tv.launcherx", "com.google.android.partnersetup", "com.onn.tv.setup.customization", "com.core.system"} {
 		if seen[blocked] != "" {
 			t.Fatalf("protected/nonessential package %s was offered: %#v", blocked, got)
 		}
