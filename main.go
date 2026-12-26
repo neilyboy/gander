@@ -30,6 +30,7 @@ func main() {
 	flag.StringVar(&dataDir, "data", os.Getenv("GANDER_DATA"), "folder for state, adb, downloads, backups, and config artifacts")
 	resetPassword := flag.Bool("reset-password", false, "forget the console password")
 	checkMesh := flag.Bool("check-playback", false, "read-only ChanMesh connectivity and mapping check")
+	monitorOnce := flag.Bool("monitor-once", false, "offline only: run one due household inventory check and exit")
 	importPlayer := flag.String("import-player", "", "offline only: register an existing TumbleTV library APK by its SHA-256 digest")
 	setupFile := flag.String("setup", "", "offline only: apply a box setup described in a JSON file, then exit")
 	flag.Parse()
@@ -43,6 +44,21 @@ func main() {
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		log.Fatal(err)
+	}
+	if *monitorOnce {
+		if _, err := currentMonitor(); err != nil {
+			log.Fatal("household schedule unavailable")
+		}
+		if dueMonitor() == "" {
+			fmt.Println("No household check due")
+			return
+		}
+		monitorStep()
+		if dueMonitor() != "" {
+			log.Fatal("inventory check still pending")
+		}
+		fmt.Println("Household check recorded")
+		return
 	}
 	if *importPlayer != "" {
 		if !digestPattern.MatchString(*importPlayer) {

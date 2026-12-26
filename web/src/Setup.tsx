@@ -115,7 +115,15 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [pin,setPin]=useState('')
  const [layoutOnly,setLayoutOnly]=useState(false)
  const [baselineKey,setBaselineKey]=useState('')
- const [pinReport,reportPins]=useState<{key:string;lines:string[]}>()
+ const [pinReport,reportPins]=useState<{key:string;lines:string[];inspected?:string}>()
+ const [pairAddress,setPairAddress]=useState('')
+ const [pairCode,setPairCode]=useState('')
+ async function pairNew(){
+  setBusy(true)
+  try{await api('/api/family/pair',{pair:pairAddress.trim(),code:pairCode});notify('Paired. Use the connect port on the main Wireless debugging screen.')}
+  catch{notify('Check the pairing address and temporary code on the TV.')}
+  finally{setPairCode('');setBusy(false)}
+ }
  const [checkingPins,checkBusy]=useState(false)
  const [silo,setSilo]=useState(false)
  const [siloUrl,setSiloUrl]=useState('')
@@ -216,20 +224,24 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const preserve=layoutOnly
  const selectedApp=(id:string)=>look&&(tiles.some(t=>t.id===id)||extras.includes(id))
  const pinQuery={address:target,baseline:pin,home:look,player:(!preserve&&live)||selectedApp('tumbletv'),silo:(!preserve&&silo)||selectedApp('silo'),pair:!preserve&&silo,youTube:selectedApp('electriceel')}
- const pinKey=JSON.stringify(pinQuery)
+ const fresh=address==='other'
+ const pinKey=JSON.stringify({...pinQuery,fresh})
+ const inspected=fresh&&pinReport?.key===pinKey?pinReport.inspected:undefined
+ useEffect(()=>{setPairCode('');setPairAddress('')},[address])
  useEffect(()=>reportPins(undefined),[pinKey])
  async function checkBuilds(){
   checkBusy(true);reportPins(undefined)
-  try{reportPins({key:pinKey,lines:await api('/api/setup/check-builds',pinQuery)})}
+  try{const result=await api('/api/setup/check-builds',{...pinQuery,fresh});reportPins({key:pinKey,...(fresh?result:{lines:result})})}
   catch(e){reportPins({key:pinKey,lines:[(e as Error).message]})}finally{checkBusy(false)}
  }
  const problems:string[]=[]
  if(preserve&&(!pin||!look))problems.push('Restore household builds and Home, or explicitly clear Keep accounts.')
  if(!target)problems.push('Pick a box.')
+ if(fresh&&!inspected)problems.push('Inspect the new TV before deploying.')
  if(pin&&pin!==baselineKey)problems.push('Household builds changed. Reload the profile or reselect household builds.')
  if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
  if(cleanup&&!reference&&!look)problems.push('Select Home for first-time cleanup.')
- if(!preserve&&applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
+ if(!preserve&&(fresh||applied)&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
  if(!preserve&&vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
@@ -238,9 +250,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  if(!preserve&&silo&&!ready)problems.push('Enter the HTTPS server address for Silo.')
  const anything=look||vpn||live||silo
  async function deploy(onlySilo=false){
+  if(fresh&&(!inspected||onlySilo))return notify('Inspect and enroll the TV with a full deployment first.')
   const names:Record<string,string>={}
   tiles.forEach(t=>{if(t.name.trim()&&t.name.trim()!==nameOf(t.id))names[t.id]=t.name.trim()})
-  const body:any={address:target,reboot:!onlySilo&&reboot}
+  const body:any={address:target,inspected,reboot:!onlySilo&&reboot}
   if(!onlySilo&&pin)body.baseline=pin
   if(!onlySilo&&cleanup)body.cleanup=true
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);body.extras=extras;if(Object.keys(names).length)body.names=names}
@@ -263,7 +276,17 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     <section className="card">
      <h2>Box</h2>
      <label>Which box<select disabled={scanning} value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
-     {address==='other'&&<label>Its address on this network<input value={other} onChange={e=>setOther(e.target.value)} placeholder="192.168.1.50"/><small>Switch on network debugging on the box first. It joins the fleet when you deploy.</small></label>}
+     {fresh&&<div className="fleetAudit">
+      <h3>Connect a new household TV</h3>
+      <p>Finish Android setup on the TV, join this network and enable debugging. For a recipient, use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button> instead.</p>
+      <details><summary>Pair with a temporary code</summary>
+       <label>Pairing IP and port<input disabled={busy} value={pairAddress} onChange={e=>setPairAddress(e.target.value)}/></label>
+       <label>Temporary code<input type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={pairCode} onChange={e=>setPairCode(e.target.value)}/></label>
+       <button disabled={busy||!pairAddress||!/^\d{6}$/.test(pairCode)} onClick={pairNew}>Pair only</button>
+      </details>
+      <label>Connect IP and port<input disabled={checkingPins||busy} value={other} onChange={e=>setOther(e.target.value)} placeholder="Address on the main debugging screen"/></label>
+      <small>Approve debugging on the TV. Load a profile, then inspect. Only Deploy adds this TV to your household.</small>
+     </div>}
      {saved?.updatedAt&&<p className="muted">Last set up {new Date(saved.updatedAt).toLocaleString()}. The choices from that setup are loaded.</p>}
      {reference&&<div className="fleetAudit">
       <h3>Household comparison</h3>
@@ -290,10 +313,11 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
     <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onBaseline={setBaselineKey} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
-    {(pin||preserve)&&<section className="card"><h2>Household build check</h2>
-     {(look||preserve)&&<label className="check"><input type="checkbox" checked={layoutOnly} onChange={e=>setLayoutOnly(e.target.checked)}/>Keep accounts and tunnel unchanged</label>}
-     <p>Compare saved files with the selected TV without installing or opening apps. Deploy checks again.</p>
-     <button type="button" disabled={!pin||busy||checkingPins||!target||(!look&&(!live||preserve))} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
+    {(fresh||pin||preserve)&&<section className="card"><h2>{fresh?'Before enrollment':'Household build check'}</h2>
+     {((look&&pin)||preserve)&&<label className="check"><input type="checkbox" checked={layoutOnly} onChange={e=>setLayoutOnly(e.target.checked)}/>Keep accounts and tunnel unchanged</label>}
+     <p>{fresh?'Verify identity, main profile, storage and any selected household builds without installing apps.':'Compare saved files with the selected TV without installing or opening apps.'} Deploy checks again.</p>
+     <button type="button" disabled={(!pin&&!fresh)||busy||checkingPins||!target||(!!pin&&!look&&(!live||preserve))} onClick={checkBuilds}>{checkingPins?'Checking TV…':fresh?'Inspect without enrolling':'Check saved builds'}</button>
+     {inspected&&<p>Identity verified. Not enrolled yet.</p>}
      <div role="status">{pinReport?.key===pinKey&&pinReport.lines.map(line=><p key={line}>{line}</p>)}</div>
     </section>}
     <section className="card">
@@ -348,7 +372,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      {live&&<>
       {opts&&!opts.chanmeshReady&&<p className="warnline">ChanMesh sign-in is off. <button type="button" className="link" onClick={()=>openTab('integrations')}>Set it up under Integrations</button></p>}
       <label>Login for this box<input value={user} onChange={e=>setUser(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,'-'))} placeholder="blank uses the shared household login"/><small>A login of its own lets you limit or switch off just this box in ChanMesh.</small></label>
-      {applied&&!user.trim()&&<label className="check"><input type="checkbox" checked={sharedOK} onChange={e=>setSharedOK(e.target.checked)}/>Use the household login on this box</label>}
+      {(fresh||applied)&&!user.trim()&&<label className="check"><input type="checkbox" checked={sharedOK} onChange={e=>setSharedOK(e.target.checked)}/>Use the household login on this box</label>}
       {pin?<small>Household TumbleTV build selected. Preview updates are off.</small>:<label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Includes scene art, matching navigation and clock placement. Older versions may only match colours.</small></span></label>}
       {look&&saved&&<><button type="button" disabled={busy||!target} onClick={()=>runOp('/api/setup/deploy',{address:target,playerOnly:{theme,preview}})}>{preview?'Update preview & match scene':'Match player scene only'}</button>
       <small>Existing TumbleTV installs only. Leaves sign-in, launcher, VPN and Silo untouched. No restart.</small></>}
@@ -361,7 +385,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <label>HTTPS server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
       {ready&&<SiloApproval key={target+siloUrl} address={siloUrl.trim()} target={saved?.siloUrl===siloUrl.trim()?target:undefined} api={api}/>}
       <p className="muted">For an account change, sign out in Silo on the TV first. Pairing opens after any requested restart.</p>
-      <button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>
+      {!fresh&&<button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>}
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>
      </>}
     </section>

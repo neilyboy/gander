@@ -4,6 +4,10 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+For a new household TV select **A box that is not in the fleet yet**. Complete Android setup, authorize debugging on the TV and use the pairing code only if requested. The pairing port is different from the connect port. Enter the connect address, load a deployment profile and choose **Inspect without enrolling**. This checks the main user, Android inventory, at least 350 MiB of free space, stock Home if selected, and any requested household pins. It does not sign in or install apps. Deploy checks the identity again before enrollment. After enrollment retry from the saved TV rather than the new-box form. For an API client, send `fresh:true` to the build check and return the resulting `inspected` value with the deployment. Do not put device-specific results into portable profiles.
+
+With the server stopped, `gander -monitor-once -data <directory>` processes one due check or retry using the existing schedule, then exits without opening the web console. It writes local history, not TV settings. Do not run a second process on a live data directory.
+
 Use the Home and Live TV previews to compare the same scene with sample content. Choose up to twelve catalog apps under **Install without a Home tile**. Adding one to the row removes it from the install-only selection. Removing an app from the plan does not uninstall it. Matching split Silo installations are preserved, not replaced or paired by the household installer.
 
 For a layout refresh, choose **Keep accounts and tunnel unchanged** after loading a profile. This is a per-run choice. It skips sign-ins and VPN configuration, not cleanup or restart. Check the deployment list before starting. After a pinned Home deployment, Gander verifies routing, fallback and the visible row. A fresh Android device still needs initial system setup, debugging authorization and any required on-device account approvals.

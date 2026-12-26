@@ -43,6 +43,35 @@ func setupPins(p planState, r setupRequest) ([]stagedBuild, error) {
 	return builds, nil
 }
 
+// This inspection neither enrolls the TV nor changes the debugging port.
+func newBoxCheck(a ADB, info BoxInfo, home bool) (string, int64, error) {
+	key, e := familyIdentity(info, loadState().Boxes)
+	if e != nil {
+		return "", 0, e
+	}
+	stateMu.Lock()
+	book, e := readBook()
+	stateMu.Unlock()
+	if _, blocked := book.Devices[recipientKey(info.Serial)]; blocked || e != nil {
+		return "", 0, errors.New("check recipient records before household enrollment")
+	}
+	if _, e = sweepEnabled(a); e != nil {
+		return "", 0, e
+	}
+	df, e := a.sh("df", "-k", "/data")
+	free := freeMiB(df)
+	if e != nil || free < 350 {
+		return "", 0, errors.New("verify at least 350 MiB free on the TV")
+	}
+	if home && !stockFallback(a) {
+		return "", 0, errors.New("restore stock Home before setting up a launcher")
+	}
+	if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+		return "", 0, errors.New("TV changed; inspect again")
+	}
+	return key, free, nil
+}
+
 func registerPinCheck(m *http.ServeMux) {
 	m.HandleFunc("POST /api/setup/check-builds", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -50,8 +79,9 @@ func registerPinCheck(m *http.ServeMux) {
 			Address, Baseline   string
 			Home, Player        bool
 			Silo, YouTube, Pair bool
+			Fresh               bool
 		}
-		if decodeBody(req, &q) != nil || q.Baseline == "" || (!q.Home && !q.Player) {
+		if decodeBody(req, &q) != nil || (q.Baseline == "" && !q.Fresh) || (q.Baseline != "" && !q.Home && !q.Player) {
 			writeErr(w, errors.New("select a saved build"))
 			return
 		}
@@ -60,17 +90,7 @@ func registerPinCheck(m *http.ServeMux) {
 			return
 		}
 		defer bench.Unlock()
-		box, e := householdRecord(q.Address)
-		if e != nil {
-			writeErr(w, e)
-			return
-		}
-		a, e := connect(box.Address, func(string) {})
-		if e != nil {
-			writeErr(w, errors.New("TV unavailable"))
-			return
-		}
-		r := setupRequest{Address: box.Address, Baseline: q.Baseline}
+		r := setupRequest{Address: q.Address, Baseline: q.Baseline}
 		if q.Silo {
 			if q.Pair {
 				r.Silo = &setupSilo{}
@@ -86,8 +106,46 @@ func registerPinCheck(m *http.ServeMux) {
 		if q.Player {
 			r.ChanMesh = &setupLiveTV{}
 		}
-		var report []string
-		e = applySetupPins(a, r, box.Serial, true, func(s string, args ...any) { report = append(report, strings.TrimSpace(fmt.Sprintf(s, args...))) })
+		report := []string{}
+		log := func(s string, args ...any) { report = append(report, strings.TrimSpace(fmt.Sprintf(s, args...))) }
+		if q.Fresh {
+			a, info, err := familyConnect(q.Address)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			defer familyDisconnect(a)
+			key, free, err := newBoxCheck(a, info, q.Home)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			log("%s · Android %s · %d MiB free", info.Model, info.Android, free)
+			log("Android setup complete · main profile verified")
+			if q.Home {
+				log("Stock Home available")
+			}
+			if q.Baseline != "" {
+				r.Inspected = key
+				if err := applySetupPins(a, r, info.Serial, true, log); err != nil {
+					writeErr(w, err)
+					return
+				}
+			}
+			writeJSON(w, map[string]any{"lines": report, "inspected": key})
+			return
+		}
+		box, e := householdRecord(q.Address)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		a, e := connect(box.Address, func(string) {})
+		if e != nil {
+			writeErr(w, errors.New("TV unavailable"))
+			return
+		}
+		e = applySetupPins(a, r, box.Serial, true, log)
 		if e != nil {
 			writeErr(w, e)
 			return
@@ -98,6 +156,11 @@ func registerPinCheck(m *http.ServeMux) {
 
 func applySetupPins(a ADB, r setupRequest, serial string, preview bool, log logger) error {
 	same := func() bool {
+		if preview && r.Inspected != "" && serial != "" && a.target == normalizeTarget(r.Address) {
+			if _, saved := boxByID(a.target); !saved {
+				return adbDeviceSerial(a) == serial
+			}
+		}
 		box, e := householdRecord(r.Address)
 		return e == nil && serial != "" && box.Serial == serial && adbDeviceSerial(a) == serial
 	}

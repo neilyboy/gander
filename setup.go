@@ -19,6 +19,7 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
+	Inspected  string            `json:"inspected,omitempty"`
 	Extras     []string          `json:"extras,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
 	Reviewed   []string          `json:"reviewed,omitempty"`
@@ -334,12 +335,29 @@ func runSetup(r setupRequest, log logger) error {
 			return cleanupSetup(a, b, r.Tiles, r.Reviewed, log)
 		}
 	}
-	log("==> Connecting to %s", normalizeTarget(r.Address))
-	a, err := connect(r.Address, func(m string) { log("  %s", m) })
-	if err != nil {
-		return err
+	log("==> Connecting to selected TV")
+	var a ADB
+	var info BoxInfo
+	var err error
+	if _, saved := boxByID(normalizeTarget(r.Address)); !saved || r.Inspected != "" {
+		if r.Inspected == "" {
+			return errors.New("inspect the new TV before deploying")
+		}
+		a, info, err = familyConnect(r.Address)
+		if err == nil {
+			var proof string
+			proof, _, err = newBoxCheck(a, info, r.Theme != nil)
+			if err != nil || proof != r.Inspected {
+				familyDisconnect(a)
+				return errors.New("new TV or readiness changed; inspect again")
+			}
+		}
+	} else {
+		a, err = connect(r.Address, func(m string) { log("  %s", m) })
+		if err == nil {
+			info, err = inspect(a)
+		}
 	}
-	info, err := inspect(a)
 	if err != nil {
 		return err
 	}
@@ -349,6 +367,16 @@ func runSetup(r setupRequest, log logger) error {
 	if !info.SetupDone {
 		return errors.New("finish the box's on-screen setup first")
 	}
+	if r.Inspected != "" {
+		if r.Baseline != "" {
+			if err := applySetupPins(a, r, info.Serial, true, func(string, ...any) {}); err != nil {
+				return err
+			}
+		}
+		a = preferPersistentADBTarget(a, func(m string) { log("  %s", m) })
+	}
+	r.Address = a.target
+	info.Target = a.target
 	if media, e := a.sh("dumpsys", "media_session"); e != nil || strings.TrimSpace(media) == "" || strings.Contains(media, "Permission Denial") {
 		return errors.New("cannot confirm this box is idle; setup was not started")
 	} else if activeMedia.MatchString(media) {
@@ -368,8 +396,14 @@ func runSetup(r setupRequest, log logger) error {
 			return errors.New("saved TV identity changed; verify it before deployment")
 		}
 	}
+	if adbDeviceSerial(a) != info.Serial {
+		return errors.New("TV identity changed before enrollment")
+	}
 	if err := rememberInspectedBox(info); err != nil {
 		return err
+	}
+	if r.Inspected != "" {
+		log("  + New household TV enrolled. For retries, choose it from saved TVs.")
 	}
 	box, _ := boxByID(info.Target)
 	if _, e := householdRecord(r.Address); e != nil {
