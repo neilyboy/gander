@@ -329,6 +329,9 @@ func runSetup(r setupRequest, log logger) error {
 	} else if activeMedia.MatchString(media) {
 		return errors.New("media is playing or loading; stop playback before deploying")
 	}
+	if hold := audioHold(a.sh("dumpsys", "audio")); hold != "" {
+		return errors.New(hold + "; setup was not started")
+	}
 	if err := rememberInspectedBox(info); err != nil {
 		return err
 	}

@@ -8,6 +8,17 @@ import (
 	"time"
 )
 
+func TestAudioHold(t *testing.T) {
+	for _, dump := range []string{"", "Permission Denial", "PlaybackActivityMonitor\nstate:started", "players dump time\nstate = STARTED"} {
+		if audioHold(dump, nil) == "" {
+			t.Fatal("missing audio hold")
+		}
+	}
+	if audioHold("PlaybackActivityMonitor\nstate:paused\nstate:stopped", nil) != "" {
+		t.Fatal("blocked idle player")
+	}
+}
+
 func TestIndependentQueue(t *testing.T) {
 	p, s, r := samplePlan(t)
 	now := time.Now()

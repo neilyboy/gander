@@ -39,6 +39,7 @@ case "$*" in
  *ro.serialno*) echo sample;;
  *"dumpsys activity activities"*) echo "topResumedActivity org.cygnusx1.qlauncher/.MainActivity";;
  *"dumpsys media_session"*) echo "MEDIA SESSION SERVICE";;
+ *"dumpsys audio"*) echo "PlaybackActivityMonitor";;
  *resolve-activity*) echo "org.cygnusx1.qlauncher/.MainActivity";;
  *--show-versioncode*)
  echo "package:android versionCode:34"

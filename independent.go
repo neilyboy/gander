@@ -39,6 +39,21 @@ func freeMiB(out string) int64 {
 
 var activeMedia = regexp.MustCompile(`(?i)PlaybackState\s*\{\s*state=(?:playing|buffering|connecting|fast_forwarding|rewinding|3\b|4\b|5\b|6\b|8\b)`)
 
+// Some TV apps play sound without maintaining a MediaSession. Never log
+// the audio dump: its player records can contain private app metadata.
+var playingAudio = regexp.MustCompile(`(?i)\bstate\s*[:=]\s*started\b`)
+var audioMonitor = regexp.MustCompile(`(?i)playback\s*activity\s*monitor|players dump time`)
+
+func audioHold(dump string, err error) string {
+	if err != nil || !audioMonitor.MatchString(dump) || strings.Contains(dump, "Permission Denial") {
+		return "Audio status unknown"
+	}
+	if playingAudio.MatchString(dump) {
+		return "Audio playing on this TV"
+	}
+	return ""
+}
+
 func localHold(a ADB, pkg string) string {
 	fg := foregroundPackage(a)
 	if fg == pkg {
@@ -57,7 +72,7 @@ func localHold(a ADB, pkg string) string {
 	if activeMedia.MatchString(media) {
 		return "Media playing on this TV"
 	}
-	return ""
+	return audioHold(a.sh("dumpsys", "audio"))
 }
 
 func apkOnTV(a ADB, pkg string) (string, string) {
