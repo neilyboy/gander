@@ -6,6 +6,26 @@ import (
 	"time"
 )
 
+func TestRetryPilot(t *testing.T) {
+	now := time.Now()
+	j := fleetJob{ID: "job", PilotKey: "baseline", Status: "queued", Canary: true, Independent: true, Guard: true, Targets: []jobTarget{{ID: "first", State: "done"}, {ID: "other", Attempts: 1, State: "waiting", Next: now.Add(time.Hour)}}}
+	if retryPilot(&j, j.ID, "other", now) == nil {
+		t.Fatal("approval bypass")
+	}
+	j.Canary = false
+	j.Status = "review"
+	if retryPilot(&j, j.ID, "other", now) == nil {
+		t.Fatal("review bypass")
+	}
+	j.Status = "queued"
+	if retryPilot(&j, j.ID, "other", now) != nil || !j.Targets[1].Next.Equal(now) || j.Targets[1].Attempts != 1 {
+		t.Fatal("retry scheduling")
+	}
+	if retryPilot(&j, j.ID, "other", now) == nil {
+		t.Fatal("duplicate retry")
+	}
+}
+
 func TestSharedPilotIdle(t *testing.T) {
 	a := BoxRecord{Serial: "one"}
 	b := BoxRecord{Serial: "two"}

@@ -26,6 +26,19 @@ func candidateAsset(rel ghRelease) (ghAsset, error) {
 	return ghAsset{}, errors.New("No verified TumbleTV candidate asset")
 }
 
+func retryPilot(j *fleetJob, id, box string, now time.Time) error {
+	if j != nil && j.PilotKey != "" && j.ID == id && j.Independent && j.Guard && j.Status == "queued" && !now.Before(j.Start) {
+		for i := range j.Targets {
+			t := &j.Targets[i]
+			if t.ID == box && t.State == "waiting" && t.Attempts > 0 && (!j.Canary || i == 0) && t.Next.After(now) {
+				t.Next = now
+				return nil
+			}
+		}
+	}
+	return errors.New("Retry unavailable; refresh the plan")
+}
+
 func activePilot(p planState) *fleetJob {
 	for i := range p.Jobs {
 		j := &p.Jobs[i]

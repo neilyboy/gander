@@ -386,6 +386,11 @@ func registerPlanner(mux *http.ServeMux) {
 					p.Jobs = slices.Delete(p.Jobs, idx, idx+1)
 				}
 				p.Jobs = append([]fleetJob{j}, p.Jobs...)
+			case "retry-pilot":
+				if len(req.Boxes) == 1 {
+					return retryPilot(activePilot(*p), req.ID, req.Boxes[0], time.Now())
+				}
+				return errors.New("Choose one waiting TV")
 			case "cancel", "approve":
 				for i := range p.Jobs {
 					j := &p.Jobs[i]

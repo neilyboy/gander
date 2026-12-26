@@ -884,7 +884,7 @@ function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;se
  </div></section>}</>
 }
 
-type FleetJob={Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
+type FleetJob={PilotKey?:string;Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
 type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[]}
 type MeshCheck={Scoped?:boolean;Clock?:boolean;Watching:boolean;Version:number;Shared?:boolean;Streams?:number;Activity?:string;Checks:Record<string,{At:string;Version:number}>|null}
 const toggleId=(items:string[],id:string)=>items.includes(id)?items.filter(x=>x!==id):[...items,id]
@@ -969,7 +969,8 @@ function Plans({state,selected,notify,initial}:{state:AppState;selected:string;i
  {!data.Jobs.length&&<div className="card">No scheduled jobs yet.</div>}
  {data.Jobs.map(j=><div key={j.ID} className="card job"><div className="cardhead"><h2>{j.Title} · {j.Mode}</h2><span className={'status '+j.Status}>{j.Status}</span></div>
  <small>{date(j.Start)} · {j.Independent?'Independent queue · no expiry':'Until '+date(j.Until)}</small>
- {j.Targets.map(t=><div key={t.ID} className="target"><b>{state.boxes.find(b=>b.id===t.ID)?.name||t.ID}</b> · {t.State} · {t.Attempts} attempts<small>{t.Note}{t.State==='waiting'&&j.Status==='queued'?' · eligible '+date(t.Next):''}</small></div>)}
+ {j.Targets.map((t,i)=><div key={t.ID} className="target"><b>{state.boxes.find(b=>b.id===t.ID)?.name||t.ID}</b> · {t.State} · {t.Attempts} {t.Attempts===1?'attempt':'attempts'}<small>{t.Note}{t.State==='waiting'&&j.Status==='queued'&&(!j.Canary||i===0)?' · eligible '+date(t.Next):''}</small>
+ {j.PilotKey&&j.Status==='queued'&&(!j.Canary||i===0)&&t.State==='waiting'&&t.Attempts>0&&Date.parse(t.Next)>Date.now()&&<button disabled={busy} onClick={()=>post({Action:'retry-pilot',ID:j.ID,Boxes:[t.ID]})}>Retry now</button>}</div>)}
  <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>confirm('First TV verified? Continue to the remaining targets?')&&post({Action:'approve',ID:j.ID})}>Approve remaining boxes</button>}
  {['queued','review'].includes(j.Status)&&<button className="danger" disabled={busy} onClick={()=>confirm('Cancel remaining work? Completed installs stay in place.')&&post({Action:'cancel',ID:j.ID})}>Cancel remaining</button>}</div></div>)}</>}
  {tab==='TV sync'&&<section className="card"><div className="cardhead"><h2>ChanMesh requests</h2><button onClick={async()=>{try{check(await api('/api/plans/status'));fail('')}catch(e){check({});fail((e as Error).message)}}}>Check status</button></div>
