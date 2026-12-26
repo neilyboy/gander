@@ -342,6 +342,10 @@ func prepareQLauncher(a ADB, pkg string, do func(string, ...string) error, log l
 }
 
 func qlauncherCapture(ip string, log logger) error {
+	return captureHomeBackup(ip, "", "", log)
+}
+
+func captureHomeBackup(ip, expectedSerial, expectedPackage string, log logger) error {
 	adapter, ok := configAdapterForAutomation("qlauncher")
 	if !ok {
 		return fmt.Errorf("no enabled config adapter uses QLauncher automation")
@@ -354,6 +358,9 @@ func qlauncherCapture(ip string, log logger) error {
 		return err
 	}
 	pkg := packageContaining(a, adapter.PackageMatch)
+	if expectedSerial != "" && (adbDeviceSerial(a) != expectedSerial || pkg != expectedPackage || foregroundPackage(a) != pkg) {
+		return fmt.Errorf("launcher or TV changed before backup")
+	}
 	if pkg == "" {
 		return fmt.Errorf("%s is not installed", adapter.Name)
 	}
@@ -414,13 +421,26 @@ func qlauncherCapture(ip string, log logger) error {
 		return err
 	}
 	local := filepath.Join(configsDir(adapter.AppID), cleanArtifactName(created))
+	if expectedSerial != "" {
+		local = filepath.Join(configsDir(adapter.AppID), "baseline-"+randHex(8)+"-"+cleanArtifactName(created))
+	}
 	remote := remoteDir + "/" + created
 	if out, err := a.run(5*time.Minute, "pull", remote, local); err != nil {
 		return fmt.Errorf("pulling export: %v %s", err, strings.TrimSpace(out))
 	}
 	_ = os.Chmod(local, 0o600)
+	if expectedSerial != "" {
+		hash, err := a.sh("sha256sum", remote)
+		fields := strings.Fields(hash)
+		if err != nil || len(fields) == 0 || !digestPattern.MatchString(fields[0]) || fields[0] != fileSHA256(local) || adbDeviceSerial(a) != expectedSerial {
+			return fmt.Errorf("export verification failed")
+		}
+	}
 	if err := saveArtifactPassword(local, password); err != nil {
 		return err
+	}
+	if expectedSerial != "" && readArtifactPassword(local) != password {
+		return fmt.Errorf("backup metadata unavailable")
 	}
 	uiKey(a, "KEYCODE_BACK", 250*time.Millisecond)
 	log("Captured %s and stored its generated import password encrypted locally.", created)

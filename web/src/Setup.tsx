@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {Rocket,ShieldCheck,Tv,Film,Search,ArrowLeft,ArrowRight,X} from 'lucide-react'
 import './setup.css'
+import BaselineCard from './Baseline'
 
 type Theme={scene:string;tone:string;shape:string;size:string;names:boolean;clock:string}
 type Saved={name?:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};peerName?:string;chanmesh?:{user:string;preview:boolean};siloUrl?:string;siloUser?:string;siloSaved?:boolean;updatedAt?:number}
@@ -74,7 +75,7 @@ export function SiloApproval({address,target,api,watchUntil=0}:{address:string;t
  </div>
 }
 
-export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{boxes:Box[];catalog:App[]};selected:string;api:(path:string,body?:any)=>Promise<any>;runOp:(path:string,body:any)=>Promise<void>;notify:(s:string)=>void;openTab:(t:string)=>void}){
+export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{boxes:Box[];catalog:App[];updatedAt?:number};selected:string;api:(path:string,body?:any)=>Promise<any>;runOp:(path:string,body:any)=>Promise<void>;notify:(s:string)=>void;openTab:(t:string)=>void}){
  const [opts,setOpts]=useState<Options>()
  const [profiles,setProfiles]=useState<BoxTemplate[]>([])
  const [draft,setDraft]=useState('')
@@ -243,6 +244,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      </div>
      <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
+    <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify}/>
     <section className="card">
      <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
      {look&&<>

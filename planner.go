@@ -18,11 +18,13 @@ import (
 
 // Keep the durable ledger separate from credentials. Never store raw ADB output.
 type planState struct {
+	Golden   *goldenSpec `json:",omitempty"`
 	Profiles map[string][]string
 	Builds   map[string]stagedBuild
 	Jobs     []fleetJob
 }
 type fleetJob struct {
+	Golden                                   *goldenSpec `json:",omitempty"`
 	Independent                              bool
 	ID, Mode, Title, Digest, Catalog, Status string
 	Start, Until                             time.Time
@@ -30,6 +32,7 @@ type fleetJob struct {
 	Targets                                  []jobTarget
 }
 type jobTarget struct {
+	HomeRow                 bool `json:",omitempty"`
 	TrimAttempted           bool
 	Mapping                 string `json:",omitempty"`
 	ID, Serial, State, Note string
@@ -107,6 +110,9 @@ func saveBuild(token string) error {
 		return errors.New("upload expired")
 	}
 	defer os.Remove(b.path)
+	return retainAPK(b)
+}
+func retainAPK(b stagedBuild) error {
 	dest := libraryPath(b.Digest)
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 		return err
@@ -127,7 +133,7 @@ func saveBuild(token string) error {
 	}
 	b.Token = ""
 	return editLedger(func(p *planState) error {
-		if len(p.Builds) >= 30 {
+		if _, exists := p.Builds[b.Digest]; !exists && len(p.Builds) >= 30 {
 			return errors.New("remove an unused build first (30 build limit)")
 		}
 		if err := os.Rename(tmp.Name(), dest); err != nil {
@@ -268,6 +274,7 @@ func meshChecks(s AppState) (map[string]meshStatus, error) {
 	return confirmed, nil
 }
 func registerPlanner(mux *http.ServeMux) {
+	registerGolden(mux)
 	mux.HandleFunc("GET /api/plans", func(w http.ResponseWriter, r *http.Request) {
 		ledgerMu.Lock()
 		p, e := readLedger()
@@ -338,6 +345,9 @@ func registerPlanner(mux *http.ServeMux) {
 			case "remove-profile":
 				delete(p.Profiles, req.Title)
 			case "remove-build":
+				if p.Golden != nil && p.Golden.Digest == req.Digest {
+					return errors.New("the household baseline uses this build")
+				}
 				if !digestPattern.MatchString(req.Digest) {
 					return errors.New("invalid build")
 				}
@@ -480,7 +490,7 @@ func recoverPlans(p *planState) error {
 	for i := range p.Jobs {
 		j := &p.Jobs[i]
 		if j.Status == "running" {
-			if j.Independent {
+			if j.Independent && j.Golden == nil {
 				j.Status = "queued"
 				for n := range j.Targets {
 					t := &j.Targets[n]
@@ -563,6 +573,9 @@ func executeTarget(j fleetJob, t jobTarget, b stagedBuild) (string, string) {
 			}
 			if !j.Guard || b.Package != "tv.vanilla.live" || b.Version <= 0 {
 				return "failed", "Invalid independent update"
+			}
+			if j.Golden != nil {
+				return executeGolden(j, t, box, b)
 			}
 			return independentUpdate(box, b, j.ID)
 		}
