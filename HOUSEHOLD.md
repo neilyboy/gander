@@ -36,6 +36,8 @@ The TV needs a network route to ChanMesh, not to the providers. Gander is not in
 
 ## Prepare the host
 
+**Fresh Ubuntu Server 24.04 amd64:** Use the [Home TV installer and recovery guide](UBUNTU.md) instead of the manual container steps. Resume here at [Build a small first guide](#build-a-small-first-guide). Do not manually create the shared household login or start another controller when using the installer.
+
 1. Use a Linux host with Docker Engine, Compose v2 and Git. Reserve a stable LAN address. Confirm that the controller can reach the TV network and that TVs can reach the ChanMesh address. Do not forward the consoles or ADB ports through your router.
 2. Decide which services belong on each device. A basic household box needs Home and Live TV. Silo, YouTube, other apps and a VPN are independent choices. Use only sources and sharing arrangements you are authorized to use.
 3. For an existing system, **stop here before deploying**. Record the original Compose project, image, ports, mounts, file ownership and environment overrides. Back up the complete private volumes consistently, including keys. Do not run two controllers on one data directory or two live relays against the same accounts.

@@ -6,6 +6,8 @@
 
 Manage a room, a group or the household from one LAN console. Pair Android TVs, choose a Home screen, provision services and roll out verified builds.
 
+**New Ubuntu mini server?** [Install Home TV and prepare recovery](UBUNTU.md) with [the single-server installer](deploy/home-tv.sh). It connects Gander, ChanMesh and wg-easy and stages the signed launcher and player. This is a release candidate for a fresh machine, not an in-place upgrade.
+
 **[Complete setup: server to first TV](HOUSEHOLD.md)** · [Fleet operations](FLEET.md) · [Build a Slate scene](themes/slate/README.md)
 
 Each app can run independently. This branch documents the integrated preview; a stable APK or container may have fewer features.
