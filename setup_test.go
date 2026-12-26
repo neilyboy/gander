@@ -156,6 +156,12 @@ func TestReusedAddressCannotRevokeOtherPeer(t *testing.T) {
 	}
 }
 
+func TestHomeObstructions(t *testing.T) {
+	if !strings.Contains(homeObstruction("mWakefulness=Dreaming", matchLauncher), "screensaver") || !strings.Contains(homeObstruction("mWakefulness=Asleep", ""), "asleep") || homeObstruction("mWakefulness=Awake", "example.app") == "" || homeObstruction("mWakefulness=Awake", matchLauncher) != "" {
+		t.Fatal("unexpected Home visibility")
+	}
+}
+
 func TestCorruptSetupPreserved(t *testing.T) {
 	withTestState(t, defaultState())
 	for _, raw := range []string{"null", `{"partial":`} {

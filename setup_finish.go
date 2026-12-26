@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // Only local verification state, never instructions to replay an installation.
@@ -47,6 +48,18 @@ func finishHomeReview(s *savedSetup) {
 	} else {
 		s.Review = nil
 	}
+}
+
+func homeObstruction(power string, foreground string) string {
+	switch {
+	case strings.Contains(power, "mWakefulness=Dreaming"):
+		return "The screensaver is covering Home. Press Home on the remote, then verify again."
+	case strings.Contains(power, "mWakefulness=Asleep"), strings.Contains(power, "mWakefulness=Dozing"):
+		return "The TV is asleep. Wake it and leave QLauncher visible, then verify again."
+	case foreground != matchLauncher:
+		return "QLauncher is not in front. Return to Home when ready, then verify again."
+	}
+	return ""
 }
 
 func checkSavedHome(w http.ResponseWriter, r *http.Request) {
@@ -115,9 +128,22 @@ func checkSavedHome(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errors.New("check Home routing and stock fallback"))
 		return
 	}
+	power, _ := a.sh("dumpsys", "power")
+	if reason := homeObstruction(power, foregroundPackage(a)); reason != "" {
+		writeErr(w, errors.New(reason))
+		return
+	}
 	evidence, err := visibleLayout(a, b, goldenSpec{Theme: *s.Theme, Tiles: s.Tiles})
-	if err != nil || !layoutPass(evidence, s.Theme.Clock, true) {
-		writeErr(w, errors.New("leave QLauncher and the full saved row visible; check clock size, side and app order"))
+	if err != nil {
+		writeErr(w, errors.New("Home could not be read. Leave the full row visible and verify again."))
+		return
+	}
+	if !layoutPass(evidence, s.Theme.Clock, true) {
+		size := "not detected"
+		if evidence.ClockSize != 0 {
+			size = strconv.Itoa(evidence.ClockSize) + " sp"
+		}
+		writeErr(w, errors.New("Clock: "+evidence.Clock+" ("+size+"). Row: "+evidence.Row+" · "+strconv.Itoa(evidence.Visible)+" of "+strconv.Itoa(evidence.Expected)+" visible."))
 		return
 	}
 	lines = append(lines, "Home route and fallback verified", "24 sp clock on the "+s.Theme.Clock+" · "+strconv.Itoa(evidence.Visible)+" apps in saved order")
