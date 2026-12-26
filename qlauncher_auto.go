@@ -297,7 +297,25 @@ func uiTexts(nodes []uiNode) string {
 	return strings.ToLower(strings.Join(parts, "\n"))
 }
 
-// completeQLauncherFirstRun walks QLauncher 0.1.3's TV onboarding with DPAD
+func firstRunTitle(nodes []uiNode, pkg string) string {
+	for _, n := range nodes {
+		if n.Package == pkg && !n.Password && strings.TrimPrefix(n.ID, pkg+":id/") == "first_run_title" {
+			return strings.ToLower(strings.TrimSpace(n.Text))
+		}
+	}
+	return ""
+}
+func firstRunDirection(title string) string {
+	switch title {
+	case "allow notification access?", "send anonymous crash and error reports?":
+		return "DPAD_RIGHT"
+	case "welcome!", "your new superpowers", "let's get accessible", "if i may…", "if i may...", "make qlauncher your home screen", "time to start!":
+		return "DPAD_LEFT"
+	}
+	return ""
+}
+
+// completeQLauncherFirstRun walks QLauncher TV onboarding with DPAD
 // input. Optional permissions and crash reporting are declined; QLauncher's own
 // accessibility service is enabled separately so the Home override remains the
 // safe path that does not touch stock Home or Wi-Fi ownership.
@@ -307,7 +325,17 @@ func completeQLauncherFirstRun(a ADB, pkg string, log logger) error {
 	for step := 0; step < 16; step++ {
 		nodes, err := dumpUINodes(a)
 		if err != nil {
-			return err
+			time.Sleep(time.Second)
+			continue
+		}
+		if title := firstRunTitle(nodes, pkg); title != "" {
+			direction := firstRunDirection(title)
+			if direction == "" || foregroundPackage(a) != pkg {
+				return fmt.Errorf("check launcher welcome screen before retrying")
+			}
+			uiKey(a, direction, 250*time.Millisecond)
+			uiKey(a, "DPAD_CENTER", 900*time.Millisecond)
+			continue
 		}
 		text := uiTexts(nodes)
 		switch {

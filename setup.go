@@ -698,6 +698,12 @@ func setupHome(a ADB, t slateTheme, ids []string, names map[string]string, do fu
 		}
 		log("  + QLauncher is the home screen")
 	}
+	if nodes, e := dumpUINodes(a); e == nil && firstRunTitle(nodes, pkg) != "" {
+		log("  + Resuming launcher setup")
+		if err := completeQLauncherFirstRun(a, pkg, log); err != nil {
+			return err
+		}
+	}
 	if version, _ := a.sh("dumpsys", "package", pkg); t.Clock == "left" && !strings.Contains(version, "-gander.") {
 		log("  ! this box has the standard QLauncher, which always shows the clock on the right. Uninstall it and deploy again to get the Gander build")
 	}

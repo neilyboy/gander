@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestWelcomeButtons(t *testing.T) {
+	for _, title := range []string{"Allow notification access?", "Send anonymous crash and error reports?"} {
+		n := []uiNode{{ID: "first_run_title", Text: title, Package: matchLauncher}}
+		if firstRunDirection(firstRunTitle(n, matchLauncher)) != "DPAD_RIGHT" || firstRunTitle(n, "another") != "" {
+			t.Fatal("unexpected permission choice")
+		}
+	}
+	if firstRunDirection("make qlauncher your home screen") != "DPAD_LEFT" || firstRunDirection("another prompt") != "" {
+		t.Fatal("unexpected first run choice")
+	}
+}
+
 func TestSetupBuildSelection(t *testing.T) {
 	h := strings.Repeat("b", 64)
 	g := &goldenSpec{Key: "current", Launcher: h, Bundle: map[string]string{"gander-launcher": h}, Digest: strings.Repeat("c", 64), Version: 7}
