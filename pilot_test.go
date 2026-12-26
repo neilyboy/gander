@@ -6,6 +6,26 @@ import (
 	"time"
 )
 
+func TestSharedPilotIdle(t *testing.T) {
+	a := BoxRecord{Serial: "one"}
+	b := BoxRecord{Serial: "two"}
+	s := AppState{Boxes: []BoxRecord{a, b}, ChanMesh: ChanMeshSettings{SharedDeviceName: "common"}}
+	if !sharedPlayerLogin(s, a) {
+		t.Fatal("shared mapping missed")
+	}
+	s.Boxes[1].ChanMeshUser = "separate"
+	if sharedPlayerLogin(s, a) {
+		t.Fatal("separate mapping treated as shared")
+	}
+	ps := "system 100 system_server\n"
+	if !sleepingWithoutPlayer("mWakefulness=Dreaming", ps) || !sleepingWithoutPlayer("mWakefulness=Asleep", ps) {
+		t.Fatal("idle proof rejected")
+	}
+	if sleepingWithoutPlayer("mWakefulness=Awake", ps) || sleepingWithoutPlayer("mWakefulness=Dreaming", "") || sleepingWithoutPlayer("mWakefulness=Asleep", ps+"app 123 tv.vanilla.live:remote") {
+		t.Fatal("unsafe idle detection")
+	}
+}
+
 func TestCandidateOrigin(t *testing.T) {
 	r := ghRelease{Tag: "v1.2.3-rc.1", Prerelease: true}
 	a := ghAsset{Name: "TumbleTV-" + r.Tag + ".apk", Digest: "sha256:" + strings.Repeat("a", 64)}

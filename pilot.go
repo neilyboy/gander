@@ -191,7 +191,7 @@ func runPlayerPilot(j fleetJob, box BoxRecord, b stagedBuild) (string, string) {
 	if e != nil || current.Serial != box.Serial {
 		return "failed", "Household identity changed"
 	}
-	state, note := independentUpdate(box, b, j.ID)
+	state, note := playerUpdate(box, b, j.ID, true)
 	if state != "done" {
 		return state, note
 	}

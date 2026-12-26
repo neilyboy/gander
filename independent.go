@@ -114,6 +114,55 @@ func archivePlayer(a ADB, path, hash string) bool {
 }
 
 func independentUpdate(box BoxRecord, b stagedBuild, jobID string) (string, string) {
+	return playerUpdate(box, b, jobID, false)
+}
+
+func sharedPlayerLogin(s AppState, box BoxRecord) bool {
+	user := chanmeshUsernameForBox(box, s.ChanMesh)
+	if user == "" || box.Serial == "" {
+		return false
+	}
+	for _, other := range s.Boxes {
+		if other.Serial != "" && other.Serial != box.Serial && chanmeshUsernameForBox(other, s.ChanMesh) == user {
+			return true
+		}
+	}
+	return false
+}
+
+func sleepingWithoutPlayer(power, processes string) bool {
+	if !strings.Contains(power, "mWakefulness=Asleep") && !strings.Contains(power, "mWakefulness=Dreaming") {
+		return false
+	}
+	if strings.Contains(processes, "tv.vanilla.live") || strings.Contains(processes, "Permission Denial") {
+		return false
+	}
+	for _, line := range strings.Split(processes, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 1 && f[len(f)-1] == "system_server" {
+			return true
+		}
+	}
+	return false
+}
+
+// A shared account cannot identify the watching room. Only for a verified
+// pilot, require sleep, complete local evidence and an absent player process.
+func playerHold(a ADB, box BoxRecord, pilot bool) string {
+	s := loadState()
+	msg := roomHold(s, box)
+	if !pilot || msg != "Room playback active" || !sharedPlayerLogin(s, box) {
+		return msg
+	}
+	power, e := a.sh("dumpsys", "power")
+	ps, err := a.sh("ps", "-A")
+	if e != nil || err != nil || !sleepingWithoutPlayer(power, ps) || adbDeviceSerial(a) != box.Serial {
+		return "Shared playback active; local idle not confirmed"
+	}
+	return localHold(a, "tv.vanilla.live")
+}
+
+func playerUpdate(box BoxRecord, b stagedBuild, jobID string, pilot bool) (string, string) {
 	// Background jobs never wait for interactive pairing or rewrite a TV's
 	// saved address. Work only against the selected, previously paired target.
 	a := ADB{path: findADB(), target: normalizeTarget(box.Address)}
@@ -151,7 +200,7 @@ func independentUpdate(box BoxRecord, b stagedBuild, jobID string) (string, stri
 		}
 		return "done", "Already current · checksum verified"
 	}
-	if msg := roomHold(loadState(), box); msg != "" {
+	if msg := playerHold(a, box, pilot); msg != "" {
 		return "waiting", msg
 	}
 	if msg := localHold(a, b.Package); msg != "" {
@@ -189,7 +238,7 @@ func independentUpdate(box BoxRecord, b stagedBuild, jobID string) (string, stri
 	if msg := localHold(a, b.Package); msg != "" {
 		return "waiting", msg
 	}
-	if msg := roomHold(loadState(), current); msg != "" {
+	if msg := playerHold(a, current, pilot); msg != "" {
 		return "waiting", msg
 	}
 	result, err := a.run(3*time.Minute, "install", "-r", b.path)
