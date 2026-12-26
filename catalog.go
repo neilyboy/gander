@@ -47,6 +47,10 @@ var releaseCache = struct {
 
 var downloadFileMu sync.Mutex
 
+func gamingReady(sdk string, abi string, free int64) bool {
+	level, err := strconv.Atoi(strings.TrimSpace(sdk))
+	return err == nil && level >= 28 && (abi == "arm64-v8a" || abi == "armeabi-v7a") && free >= 1536
+}
 func catalogAppByID(id string) (CatalogApp, bool) {
 	for _, app := range loadState().Catalog {
 		if app.ID == id {
@@ -440,6 +444,13 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 			log("  skipping disabled catalog entry %s", app.Name)
 			continue
 		}
+		if id == "cannoli" && !dryRun {
+			sdk, _ := a.sh("getprop", "ro.build.version.sdk")
+			df, _ := a.sh("df", "-k", "/data")
+			if !gamingReady(sdk, abi, freeMiB(df)) || app.Repo != "CannoliHQ/cannoli" || app.DirectURL != "" || app.Prerelease {
+				return installed, errors.New("Cannoli requires Android 9+, ARM, 1.5 GiB free and the official stable catalog source")
+			}
+		}
 		rel, err := latestReleaseForApp(app)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", app.Name, err))
@@ -474,6 +485,9 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 		pkg := app.PackageName
 		detected := apkPackageName(path)
 		newHash := fileSHA256(path)
+		if id == "cannoli" && (detected != "dev.cannoli.scorza" || rel.Prerelease || !strings.HasPrefix(asset.URL, "https://github.com/CannoliHQ/cannoli/releases/download/") || len(newHash) != 64 || asset.Digest != "sha256:"+newHash) {
+			return installed, errors.New("Cannoli release identity or digest not verified")
+		}
 		if id == "tiviate" && !verifiedTiviate(app, rel, *asset, detected, newHash) {
 			failures = append(failures, "Tiviate: official stable APK verification failed")
 			log("  ! skipped Tiviate: check release, package ID and SHA-256")

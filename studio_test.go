@@ -40,6 +40,23 @@ func TestTileValidation(t *testing.T) {
 	}
 }
 
+func TestExpandableHome(t *testing.T) {
+	d := sampleDesign()
+	d.Order = append(d.Order, "cannoli", "jellyfin")
+	if !d.valid() || !validSelection(append([]string{"qlauncher"}, d.Order...), true) {
+		t.Fatal("expanded layout rejected")
+	}
+	for _, id := range []string{"silo", "../file", "qlauncher", "tiviate"} {
+		d.Order[4] = id
+		if d.valid() {
+			t.Fatal("unsafe tile accepted")
+		}
+	}
+	if !gamingReady("28", "arm64-v8a", 1536) || gamingReady("27", "armeabi-v7a", 3000) || gamingReady("33", "arm64-v8a", 995) || gamingReady("33", "x86", 5000) {
+		t.Fatal("gaming guard failed")
+	}
+}
+
 func sampleDesign() homeDesign {
 	return homeDesign{Palette: "Midnight", Player: "tumbletv", Order: []string{"silo", "tumbletv", "electriceel"}, Clock: true, Titles: true, Gap: 9, Size: 11, Radius: 5, Accent: "#87f4ce"}
 }

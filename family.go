@@ -225,6 +225,9 @@ func registerFamily(mux *http.ServeMux) {
 			}
 			df, _ := a.sh("df", "-k", "/data")
 			free := freeMiB(df)
+			if slices.Contains(req.Apps, "cannoli") && !gamingReady(info.SDK, info.ABI, free) {
+				return errors.New("Cannoli needs Android 9+, ARM and 1.5 GiB free")
+			}
 			if free < 350 {
 				return errors.New("verify at least 350 MiB free before setup")
 			}

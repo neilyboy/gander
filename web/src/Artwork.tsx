@@ -3,8 +3,8 @@ import type {Design} from './Studio'
 
 export type IconSpec={name?:string;size?:number;color?:string;upload?:string}
 type Paths=Record<string,string>
-const defaults:Paths={tumbletv:'mdiTelevisionPlay',tiviate:'mdiTelevisionPlay',silo:'mdiMovieOpenPlay',electriceel:'mdiYoutube'}
-const picks=['mdiTelevisionPlay','mdiTelevisionClassic','mdiBroadcast','mdiSatelliteVariant','mdiMovieOpenPlay','mdiFilmstrip','mdiMovieRoll','mdiTheater','mdiYoutube','mdiPlayBox','mdiPlayCircle','mdiYoutubeTv']
+const defaults:Paths={cannoli:'mdiGamepadVariant',jellyfin:'mdiFilmstrip',tumbletv:'mdiTelevisionPlay',tiviate:'mdiTelevisionPlay',silo:'mdiMovieOpenPlay',electriceel:'mdiYoutube'}
+const picks=['mdiTelevisionPlay','mdiTelevisionClassic','mdiBroadcast','mdiSatelliteVariant','mdiMovieOpenPlay','mdiFilmstrip','mdiMovieRoll','mdiTheater','mdiYoutube','mdiPlayBox','mdiPlayCircle','mdiYoutubeTv','mdiGamepadVariant','mdiControllerClassic']
 const clean=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^mdi/,'')
 const human=(s:string)=>s.replace(/^mdi/,'').replace(/([a-z])([A-Z])/g,'$1 $2')
 const canvas=(w:number,h:number)=>{

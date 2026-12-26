@@ -358,7 +358,7 @@ function loadProvisionPlan(): ProvisionPlan {
 function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>;design?:Design}){
  type Preset={label:string;apps?:string[];home?:boolean;status?:string;at?:number;free?:number}
  const standard=['qlauncher','tiviate','silo','electriceel']
- const available=state.catalog.filter(a=>a.enabled&&[...standard,'tumbletv'].includes(a.id))
+ const available=state.catalog.filter(a=>a.enabled&&[...standard,'tumbletv','cannoli','jellyfin'].includes(a.id))
  const [layout,include]=useState(!!design)
  const [apps,pick]=useState(()=>(design?['qlauncher',...design.Order]:standard).filter(id=>available.some(a=>a.id===id)))
  const [book,setBook]=useState<{devices:Preset[];profiles:Preset[]}>()
@@ -389,7 +389,7 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  const checked=[...standardRows,...options].filter(p=>remove.includes(p.package))
  const cleanRow=(p:BloatPkg)=><label className="check" key={p.package}><input disabled={busy} type="checkbox" checked={remove.includes(p.package)} onChange={()=>{select(toggleId(remove,p.package));show(false)}}/><span>{p.label}<small>{p.kind} · {p.package}</small></span></label>
  const activate=home&&apps.includes('qlauncher')
- const compatible=design&&activate&&apps.length===4&&design.Order.every(id=>apps.includes(id))
+ const compatible=design&&activate&&apps.length===design.Order.length+1&&design.Order.every(id=>apps.includes(id))
  async function inspect(pairOnly:boolean){
   wait(true);note('');setDevice(undefined);select([]);show(false)
   try{
@@ -437,7 +437,7 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  {available.map(a=><label className="check" key={a.id}><input type="checkbox" checked={apps.includes(a.id)} onChange={()=>{pick(toggleId(apps,a.id));show(false)}}/><span>{a.name}<small>{a.kind}</small></span></label>)}
  {apps.includes('qlauncher')&&<label className="check"><input type="checkbox" checked={home} onChange={e=>{setHome(e.target.checked);show(false)}}/>Make QLauncher the Home screen</label>}
  <p>Gander keeps a local package backup. No fleet enrollment, scheduled updates, household backups or ChanMesh sign-in.</p>
- {design&&<label className="check"><input type="checkbox" disabled={!compatible||busy} checked={!!compatible&&layout} onChange={e=>{include(e.target.checked);show(false)}}/>{design.Palette} · New QLauncher installations only. Confirm the generated layout on TV. {!compatible&&'Restore the four blueprint apps and Home to include it.'}</label>}
+ {design&&<label className="check"><input type="checkbox" disabled={!compatible||busy} checked={!!compatible&&layout} onChange={e=>{include(e.target.checked);show(false)}}/>{design.Palette} · New QLauncher installations only. Confirm the generated layout on TV. {!compatible&&'Restore the blueprint apps and Home to include it.'}</label>}
  {!review?<button className="primary" disabled={!book||!device||device.free<350||!label.trim()||busy||!apps.length} onClick={()=>show(true)}>Review setup</button>:device&&<>
  <div className="warning">Apply to {device.model} at {address}: install {state.catalog.filter(a=>protectedIds.has(a.id)).map(a=>a.name).join(', ')}. {activate?'Activate QLauncher.':'Keep the current launcher.'}
  <p>Remove or disable ({checked.length}): {checked.map(p=>p.label).join(', ')||'None'}.</p>

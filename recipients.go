@@ -71,10 +71,10 @@ func saveBook(b recipientBook) error {
 	return os.Rename(f.Name(), bookPath())
 }
 func familyApp(id string) bool {
-	return slices.Contains([]string{"tiviate", "tumbletv", "qlauncher", "silo", "electriceel"}, id)
+	return slices.Contains([]string{"tiviate", "tumbletv", "qlauncher", "silo", "electriceel", "cannoli", "jellyfin"}, id)
 }
 func validSelection(apps []string, home bool) bool {
-	if len(apps) == 0 || len(apps) > 5 || home && !slices.Contains(apps, "qlauncher") {
+	if len(apps) == 0 || len(apps) > 7 || home && !slices.Contains(apps, "qlauncher") {
 		return false
 	}
 	for i, id := range apps {

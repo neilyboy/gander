@@ -10,6 +10,20 @@ Build the web client before compiling the server, or use the included Dockerfile
 
 ## Household
 
+Games (Cannoli) and Jellyfin are optional tiles. Each has its own icon editor and position. Cannoli is not a default install. Gander requires Android 9+, a supported ARM ABI and 1.5 GiB free before installing, and checks the official APK package and release digest. Pair a controller in TV settings and select your own games folder. See https://cannoli.dev/documentation/getting-started/ and https://cannoli.dev/documentation/playing-games/ for first-run requirements.
+
+## Travel planning
+
+The TV check only reads package and VPN settings; it cannot prove a tunnel is working. A travel box stays a household device. Never include a WireGuard configuration, private key, server address or household login in a recipient profile or launcher export.
+
+Use a unique revocable peer per travel TV with an isolated VPN address for the home media gateway. Restrict access to the required ChanMesh playback and guide service, not the management console, ADB or the rest of the LAN. Prefer a distinct tunnel address to avoid overlapping vacation Wi-Fi subnets. Use a dedicated streaming-only login and keep the same ChanMesh proxy and account limits. Do not use a provider URL as a fallback.
+
+With a route only to the gateway, home-proxied streams originate at home but other TV apps use the travel internet. A home exit for all traffic requires a full tunnel with suitable routing, DNS and IPv6 handling. Android always-on and lockdown support must be tested on the particular firmware. Only enable a kill switch after verifying recovery from a captive portal. Reference: https://developer.android.com/develop/connectivity/vpn
+
+Before handoff, test from a separate hotspot, cold boot and rejoin Wi-Fi. Verify authenticated gateway identity before sending media credentials. Disconnect the tunnel during playback and confirm no direct fallback. Reconnect, confirm single-stream joining, test sleep/wake, then revoke the test peer and verify access ends. Until those tests pass, do not advertise unattended travel mode.
+
+## Appearance deployment
+
 Choose a player and check a single idle pilot first. Check all TVs runs serially and only inspects saved devices. Installed versions are not release comparisons. The review button preselects missing packages in Deploy; it does not remove extras, enable disabled packages, change Home or sign anyone in. Check playback and the target list before confirming.
 
 Save revision retains up to twenty designs in this browser. Create QLauncher theme saves a new appearance-only .qltheme in Configs. Back up the existing launcher first. Use Deploy / Send config on one idle pilot. Finish the import on TV; a successful transfer is not proof of application. Check wallpaper, Home after reboot, remote navigation and all three apps. Restore the previous launcher backup if needed.

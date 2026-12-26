@@ -32,13 +32,16 @@ type homeDesign struct {
 	Accent            string
 }
 
-var homePackages = map[string]string{"qlauncher": "org.cygnusx1.qlauncher", "tumbletv": "tv.vanilla.live", "tiviate": "app.tiviate", "silo": "org.siloserver.silo", "electriceel": "org.cygnusx1.electriceel.stable"}
+var homePackages = map[string]string{"cannoli": "dev.cannoli.scorza", "jellyfin": "org.jellyfin.androidtv", "qlauncher": "org.cygnusx1.qlauncher", "tumbletv": "tv.vanilla.live", "tiviate": "app.tiviate", "silo": "org.siloserver.silo", "electriceel": "org.cygnusx1.electriceel.stable"}
 var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {22, 30, 62, 255}, "Ember": {52, 26, 32, 255}}
 var accentPattern = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 
 func (d homeDesign) valid() bool {
+	if !validTiles(d.Order, d.Player) {
+		return false
+	}
 	if len(d.Art) > 0 {
-		if len(d.Art) != 3 {
+		if len(d.Art) != len(d.Order) {
 			return false
 		}
 		for _, id := range d.Order {
@@ -48,7 +51,18 @@ func (d homeDesign) valid() bool {
 		}
 	}
 	_, ok := swatches[d.Palette]
-	return ok && accentPattern.MatchString(d.Accent) && (d.Player == "tiviate" || d.Player == "tumbletv") && len(d.Order) == 3 && slices.Contains(d.Order, d.Player) && slices.Contains(d.Order, "silo") && slices.Contains(d.Order, "electriceel") && d.Gap >= 1 && d.Gap <= 16 && d.Size >= 5 && d.Size <= 15 && d.Radius >= 0 && d.Radius <= 10
+	return ok && accentPattern.MatchString(d.Accent) && d.Gap >= 1 && d.Gap <= 16 && d.Size >= 5 && d.Size <= 15 && d.Radius >= 0 && d.Radius <= 10
+}
+func validTiles(ids []string, player string) bool {
+	if player != "tiviate" && player != "tumbletv" || len(ids) < 3 || len(ids) > 5 {
+		return false
+	}
+	for i, id := range ids {
+		if (id != player && id != "silo" && id != "electriceel" && id != "cannoli" && id != "jellyfin") || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return slices.Contains(ids, player) && slices.Contains(ids, "silo") && slices.Contains(ids, "electriceel")
 }
 func tilePNG(s string) (image.Image, error) {
 	bad := errors.New("expected a 512 by 288 PNG tile")
@@ -166,7 +180,7 @@ func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
 		settings["internal.default_category_id"] = 23
 		apps := map[string]any{}
 		items := []string{}
-		titles := map[string]string{d.Player: "Live TV", "silo": "Movies & TV", "electriceel": "YouTube"}
+		titles := map[string]string{d.Player: "Live TV", "silo": "Movies & TV", "electriceel": "YouTube", "cannoli": "Games", "jellyfin": "Jellyfin"}
 		for _, id := range d.Order {
 			key := keys[id]
 			if !strings.HasPrefix(key, "app:"+homePackages[id]+"/") {
@@ -206,7 +220,7 @@ func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
 }
 func freshLayout(r familyRequest, a ADB) error {
 	d := r.Design
-	if d == nil || !d.valid() || !r.Home || len(r.Apps) != 4 {
+	if d == nil || !d.valid() || !r.Home || len(r.Apps) != len(d.Order)+1 {
 		return errors.New("select the complete Home blueprint")
 	}
 	for _, id := range append(slices.Clone(d.Order), "qlauncher") {
@@ -272,8 +286,8 @@ func stageLayout(a ADB, d homeDesign) error {
 }
 
 func stageHomeIcons(a ADB, d homeDesign) error {
-	if !d.valid() || len(d.Art) != 3 {
-		return errors.New("select three valid icons")
+	if !d.valid() || len(d.Art) != len(d.Order) {
+		return errors.New("select valid icons")
 	}
 	dir, e := os.MkdirTemp(dataDir, "icons-")
 	if e != nil {
@@ -313,7 +327,7 @@ func registerStudio(m *http.ServeMux) {
 			Reset               bool
 			Tiles               *homeDesign
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 3<<20))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&req) != nil {
 			writeErr(w, errors.New("invalid player design"))
@@ -328,7 +342,7 @@ func registerStudio(m *http.ServeMux) {
 			writeErr(w, errors.New("verify the saved TV first"))
 			return
 		}
-		if req.Tiles != nil && (req.Reset || !req.Tiles.valid() || len(req.Tiles.Art) != 3) {
+		if req.Tiles != nil && (req.Reset || !req.Tiles.valid() || len(req.Tiles.Art) != len(req.Tiles.Order)) {
 			writeErr(w, errors.New("invalid icons"))
 			return
 		}
@@ -382,6 +396,7 @@ func registerStudio(m *http.ServeMux) {
 		var q struct {
 			ID     string
 			Player string
+			Order  []string
 		}
 		if decodeBody(r, &q) != nil || (q.Player != "tumbletv" && q.Player != "tiviate") {
 			writeErr(w, errors.New("choose a blueprint"))
@@ -407,7 +422,14 @@ func registerStudio(m *http.ServeMux) {
 			writeErr(w, e)
 			return
 		}
-		ids := []string{"qlauncher", q.Player, "silo", "electriceel"}
+		if q.Order == nil {
+			q.Order = []string{q.Player, "silo", "electriceel"}
+		}
+		if !validTiles(q.Order, q.Player) {
+			writeErr(w, errors.New("invalid app selection"))
+			return
+		}
+		ids := append([]string{"qlauncher"}, q.Order...)
 		keep, e := sweepKeep(ids, loadState().Catalog)
 		if e != nil {
 			writeErr(w, e)
@@ -445,7 +467,9 @@ func registerStudio(m *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, map[string]any{"home": home, "versions": versions, "missing": missing, "disabled": disabled, "sweep": classifySweep(info, on, keep), "free": freeMiB(df), "backup": info.HasBackup})
+		vpn, _ := a.sh("settings", "get", "secure", "always_on_vpn_app")
+		lock, _ := a.sh("settings", "get", "secure", "always_on_vpn_lockdown")
+		writeJSON(w, map[string]any{"wireguard": on["com.wireguard.android"], "alwaysOn": vpn == "com.wireguard.android", "lockdown": lock == "1", "gaming": gamingReady(info.SDK, info.ABI, freeMiB(df)), "home": home, "versions": versions, "missing": missing, "disabled": disabled, "sweep": classifySweep(info, on, keep), "free": freeMiB(df), "backup": info.HasBackup})
 	})
 }
 

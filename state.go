@@ -93,6 +93,7 @@ type AppState struct {
 
 func seedCatalog() []CatalogApp {
 	return []CatalogApp{
+		{ID: "cannoli", Name: "Cannoli", Kind: "games", Repo: "CannoliHQ/cannoli", PackageName: "dev.cannoli.scorza", AssetMatch: "cannoli-", License: "GPL-3.0", Enabled: true, Notes: "Optional game frontend. Android 9+, ARM, 1.5 GiB free. Pair your controller and select a game folder on TV. No games included."},
 		{ID: "qlauncher", Name: "QLauncher", Kind: "launcher", Repo: "cygnusx-1-org/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, SetupAutomation: "qlauncher", Notes: "Validated safe Home override path; accessibility service avoids disabling stock setup/Home packages."},
 		{ID: "ltvlauncher", Name: "LTvLauncher", Kind: "launcher", Repo: "leanbitlab-org/LtvLauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "Minimal privacy-focused FLauncher fork with architecture-specific and universal APKs."},
 		{ID: "arclauncher", Name: "Arc Launcher", Kind: "launcher", Repo: "meddouribadis/arclauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "LTvLauncher fork with a modern grid, video/slideshow wallpapers, and OLED screensaver care."},
