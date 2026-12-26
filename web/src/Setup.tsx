@@ -3,6 +3,7 @@ import {Rocket,ShieldCheck,Tv,Film,Search,ArrowLeft,ArrowRight,X} from 'lucide-r
 import './setup.css'
 import BaselineCard from './Baseline'
 import PlaybackCheck from './PlaybackCheck'
+import {HouseholdPlayback} from './PlaybackHistory'
 
 type Theme={scene:string;tone:string;shape:string;size:string;names:boolean;clock:string}
 const sceneAccent:Record<string,string>={ridge:'#B5D6F2',shore:'#88DED8',valley:'#BEDDA2',sienna:'#FFBC91',orbit:'#CABBFF',boreal:'#91E5BC'}
@@ -305,6 +306,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
    <div>
     <section className="card">
      <h2>Box</h2>
+     {!!state.boxes.length&&<HouseholdPlayback boxes={state.boxes} api={api}/>}
      <label>Which box<select disabled={scanning} value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
      {fresh&&<div className="fleetAudit">
       <h3>Connect a new household TV</h3>

@@ -1,6 +1,45 @@
 import {useEffect,useRef,useState} from 'react'
 
 type Hour={At:number;Moving:number;Still:number;Unknown:number;RelayGaps:number;ErrorSamples:number;Resumed:number}
+type Summary={Enabled:boolean;Last:number;Status:string;Pending:boolean;Moving:number;Still:number;Errors:number;Gaps:number}
+type Room={name?:string;id:string;address:string}
+export function HouseholdPlayback({boxes,api}:{boxes:Room[];api:(path:string,body?:any)=>Promise<any>}){
+ const [open,setOpen]=useState(false)
+ const [rows,setRows]=useState<Record<string,Summary>>({})
+ const [failed,setFailed]=useState(false)
+ const [room,pick]=useState('')
+ useEffect(()=>{
+  if(!open)return
+  let active=true
+  async function refresh(){
+   if(document.hidden)return
+   try{const next=await api('/api/setup/playback-summary');if(active){setRows(next);setFailed(false)}}catch{if(active)setFailed(true)}
+  }
+  void refresh()
+  const timer=window.setInterval(refresh,15000)
+  return ()=>{active=false;window.clearInterval(timer)}
+ },[open])
+ const selected=boxes.find(b=>b.id===room)
+ return <details className="householdHealth playbackCheck" onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary>Household playback · 24 hours</summary>
+  {open&&<>
+   <small>Saved controller checks. Select a room to see its history without changing the deployment target.</small>
+   {failed?<p className="warnline">Unable to refresh household history.</p>:<div className="healthGrid">{boxes.map(b=>{
+    const h=rows[b.id]
+    if(!h)return null
+    const stale=h.Enabled&&h.Last>0&&Date.now()/1000-h.Last>300
+    const status=!h.Enabled?'Off':stale?'Check overdue':h.Pending?'Recheck pending':h.Status||'Waiting'
+    return <button key={b.id} type="button" aria-pressed={room===b.id} onClick={()=>pick(room===b.id?'':b.id)}>
+     <b>{b.name||'Household TV'}</b>
+     <span className={status==='Video advancing'?'advancing':''}>{status}</span>
+     <small>{h.Last?stamp(h.Last):'No samples yet'}</small>
+     <small>{h.Moving+h.Still?h.Moving+' / '+(h.Moving+h.Still)+' moving':'No measured video'} · {h.Gaps} gap / {h.Errors} error samples</small>
+    </button>
+   })}</div>}
+   {selected&&rows[selected.id]&&!failed&&<div className="storageReview"><strong>{selected.name||'Household TV'}</strong><PlaybackHistory key={selected.id} address={selected.address||selected.id} api={api}/></div>}
+  </>}
+ </details>
+}
 type History={Enabled:boolean;Next:number;Last:number;Status:string;Hours:Hour[]|null;Events:{At:number;Label:string}[]|null;Pending?:string}
 const stamp=(n:number)=>new Date(n*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 export default function PlaybackHistory({address,api}:{address:string;api:(path:string,body:any)=>Promise<unknown>}){

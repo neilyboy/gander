@@ -221,6 +221,53 @@ func playbackHistoryAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h)
 }
 
+type playbackSummary struct {
+	Enabled                     bool
+	Last                        int64
+	Status                      string
+	Pending                     bool
+	Moving, Still, Errors, Gaps int
+}
+
+func (h *playbackHistory) summary(now int64) playbackSummary {
+	s := playbackSummary{Enabled: h.Enabled, Last: h.Last, Status: h.Status, Pending: h.Pending != ""}
+	cutoff := now - now%3600 - 23*3600
+	for _, v := range h.Hours {
+		if v.At >= cutoff && v.At <= now {
+			s.Moving += v.Moving
+			s.Still += v.Still
+			s.Errors += v.ErrorSamples
+			s.Gaps += v.RelayGaps
+		}
+	}
+	return s
+}
+func playbackSummaryAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	historyMu.Lock()
+	book, e := readPlaybackBook()
+	historyMu.Unlock()
+	if e != nil {
+		writeErr(w, e)
+		return
+	}
+	now := time.Now().Unix()
+	rows := map[string]playbackSummary{}
+	for _, b := range loadState().Boxes {
+		current, err := householdRecord(b.Address)
+		if err != nil || current.Serial != b.Serial {
+			continue
+		}
+		h := book[setupKey(b.Serial)]
+		if h == nil {
+			h = &playbackHistory{}
+		}
+		h.trim(now)
+		rows[b.ID] = h.summary(now)
+	}
+	writeJSON(w, rows)
+}
+
 func runPlaybackHistory() {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()

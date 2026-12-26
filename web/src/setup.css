@@ -103,6 +103,14 @@
 .historyPanel button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .historyPanel details{max-height:220px;overflow:auto}
 .historyPanel summary{cursor:pointer}
+.householdHealth{margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.householdHealth>summary{cursor:pointer;font-weight:600;font-size:14px}
+.householdHealth>small{margin:10px 0}
+.healthGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
+.healthGrid button{display:grid;gap:4px;justify-content:stretch;white-space:normal;text-align:left;padding:12px;overflow-wrap:anywhere;min-width:0}
+.healthGrid button[aria-pressed=true]{border-color:var(--accent)}
+.healthGrid .advancing{color:var(--accent)}
+.healthGrid span{font-size:13px}
 .storageReview{padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-block:5px}
 .storageReview summary{padding:8px 0 2px;color:inherit;font-weight:600}
 .storageReview .check{margin:9px 0;align-items:flex-start}

@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func TestHistorySummaryWindow(t *testing.T) {
+	now := int64(360000)
+	h := playbackHistory{Enabled: true, Pending: "video", Hours: []playbackHour{{At: now - 86400, Moving: 100}, {At: now - 23*3600, Still: 1}, {At: now, Moving: 2, RelayGaps: 1, ErrorSamples: 1}}}
+	s := h.summary(now)
+	if s.Moving != 2 || s.Still != 1 || !s.Pending || s.Gaps != 1 || s.Errors != 1 {
+		t.Fatal(s)
+	}
+}
+
 func TestPlaybackRechecks(t *testing.T) {
 	now := time.Now().Unix()
 	h := playbackHistory{Enabled: true}
