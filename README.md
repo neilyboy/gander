@@ -1,5 +1,7 @@
 # Gander
 
+**Fleet rollout edition:** Start with [the deployment checklist](FLEET.md). The Deploy tab supports one TV, multiple groups via individual selection, or all saved TVs. The screenshots farther down show the previous interface.
+
 **Local-first Android TV fleet control, without the cloud account circus.**
 
 Gander pairs with Android TV and Google TV boxes over wireless ADB, shows every box at a glance, reversibly removes factory bloat, tracks open-source app releases, installs the right APK for each device, manages reusable configuration backups, and provides browser-based remote control.

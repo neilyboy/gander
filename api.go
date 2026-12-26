@@ -99,6 +99,8 @@ func (b BoxInfo) NameOrFallback() string {
 }
 
 func registerAPI(mux *http.ServeMux) {
+	registerFamily(mux)
+	registerPlanner(mux)
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		s := loadState()
 		s.ChanMesh.Password = ""
@@ -276,6 +278,10 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, errors.New("box required"))
 			return
 		}
+		if body.Action == "tumble-tab" && (len(targets) != 1 || !playerTab(body.Value)) {
+			writeErr(w, errors.New("choose one TV and a supported section"))
+			return
+		}
 		op := startOperation("remote-control", func(log logger) error {
 			for _, box := range targets {
 				if err := fleetControl(box, body.Action, body.Value, log); err != nil {
@@ -291,6 +297,10 @@ func registerAPI(mux *http.ServeMux) {
 		var opts ProvisionOpts
 		if err := decodeBody(r, &opts); err != nil {
 			writeErr(w, err)
+			return
+		}
+		if _, ok := boxByID(opts.IP); !ok {
+			writeErr(w, errors.New("select a saved box or use Family setup"))
 			return
 		}
 		op := startOperation("provision-box", func(log logger) error { return provision(opts, log) })
@@ -488,21 +498,7 @@ func registerAPI(mux *http.ServeMux) {
 		opJSON(w, op)
 	})
 
-	mux.HandleFunc("POST /api/apk/install", func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(512 << 20); err != nil {
-			writeErr(w, err)
-			return
-		}
-		box := r.FormValue("box")
-		file, header, err := r.FormFile("file")
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		defer file.Close()
-		op := startOperation("install-uploaded-apk", func(log logger) error { return installUploadedAPK(box, header.Filename, file, log) })
-		opJSON(w, op)
-	})
+	registerRollouts(mux)
 
 	mux.HandleFunc("GET /api/configs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, listConfigArtifacts()) })
 	mux.HandleFunc("POST /api/configs/upload", func(w http.ResponseWriter, r *http.Request) {

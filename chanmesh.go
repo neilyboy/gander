@@ -119,10 +119,6 @@ func (c *chanmeshClient) createDevice(name, username, password string) (string, 
 	return creds.Password, nil
 }
 
-func (c *chanmeshClient) resetDevicePassword(username, password string) error {
-	return c.doJSON("POST", "/api/devices/"+url.PathEscape(username)+"/reset-password", map[string]string{"Password": password}, nil)
-}
-
 func (c *chanmeshClient) validateDevice(username, password string) (bool, error) {
 	q := url.Values{"username": {username}, "password": {password}}.Encode()
 	req, err := http.NewRequest("GET", c.base+"/player_api.php?"+q, nil)
@@ -194,7 +190,7 @@ func ensureChanmeshCredential(box BoxRecord, log logger) (DeviceCredential, erro
 		if valid {
 			return stored, nil
 		}
-		log("  stored ChanMesh credential for %s is no longer valid; rotating it", username)
+		return DeviceCredential{}, errors.New("saved ChanMesh login no longer works; check the device mapping. No password was changed")
 	}
 
 	displayName := box.Name
@@ -207,10 +203,7 @@ func ensureChanmeshCredential(box BoxRecord, log logger) (DeviceCredential, erro
 		return DeviceCredential{}, err
 	}
 	if exists {
-		if err := client.resetDevicePassword(username, password); err != nil {
-			return DeviceCredential{}, err
-		}
-		log("  rotated ChanMesh password for %s", username)
+		return DeviceCredential{}, errors.New("existing ChanMesh account is not linked; choose a new device username or restore its saved credentials. No password was changed")
 	} else {
 		password, err = client.createDevice(displayName, username, password)
 		if err != nil {
@@ -335,7 +328,15 @@ func verifyManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log l
 }
 
 func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger) error {
-	if !loadState().ChanMesh.AutoSync {
+	return syncManagedPlayer(a, box, app, pkg, log, false)
+}
+
+func syncManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger, existingOnly bool) error {
+	state := loadState()
+	if !state.ChanMesh.AutoSync {
+		if existingOnly {
+			return errors.New("enable ChanMesh sync in Integrations first")
+		}
 		return nil
 	}
 	if app.ConfigProtocol != "tumbletv-config" {
@@ -348,16 +349,52 @@ func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, l
 	if activityPackage != pkg {
 		return fmt.Errorf("refusing to send ChanMesh credentials because %s config activity belongs to %s, not the verified package %s", app.Name, activityPackage, pkg)
 	}
-	base, err := playerFacingChanmeshURL(loadState().ChanMesh.URL)
+	serial := adbDeviceSerial(a)
+	stateMu.Lock()
+	book, bookErr := readBook()
+	stateMu.Unlock()
+	if bookErr != nil {
+		return bookErr
+	}
+	if _, blocked := book.Devices[recipientKey(serial)]; blocked || serial == "" || serial != normalizedSerial(box.Serial) {
+		return errors.New("household sign-in requires a verified household TV")
+	}
+	verified := false
+	for _, saved := range state.Boxes {
+		if saved.Serial == serial && saved.ID == box.ID {
+			verified = true
+		}
+	}
+	if !verified {
+		return errors.New("device is not in the household inventory")
+	}
+	base, err := playerFacingChanmeshURL(state.ChanMesh.URL)
 	if err != nil {
 		return err
 	}
 	if err := verifyManagedPlayer(a, box, app, pkg, log); err != nil {
 		return err
 	}
-	cred, err := ensureChanmeshCredential(box, log)
-	if err != nil {
-		return err
+	var cred DeviceCredential
+	if existingOnly {
+		username := chanmeshUsernameForBox(box, state.ChanMesh)
+		client, e := newChanmeshClient(state.ChanMesh)
+		if e != nil {
+			return errors.New("check the ChanMesh integration")
+		}
+		cred = state.DeviceCredentials[username]
+		if username == "" || username == "admin" || cred.Username != username || cred.Server != client.base || cred.Password == "" {
+			return errors.New("no saved device login for this mapping")
+		}
+		valid, e := client.validateDevice(username, cred.Password)
+		if e != nil || !valid {
+			return errors.New("could not validate saved login; nothing was changed")
+		}
+	} else {
+		cred, err = ensureChanmeshCredential(box, log)
+		if err != nil {
+			return err
+		}
 	}
 	config := map[string]any{"livetv": map[string]any{"xc": map[string]string{"url": base, "username": cred.Username, "password": cred.Password}}}
 	raw, err := json.Marshal(config)
@@ -368,8 +405,7 @@ func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, l
 	log("==> Configuring %s with ChanMesh device %s", app.Name, cred.Username)
 	out, err := a.sh("am", "start", "-n", app.ConfigActivity, "--es", "config_b64", encoded)
 	if err != nil || strings.Contains(out, "Error") {
-		safe := strings.ReplaceAll(out, encoded, "<redacted>")
-		return fmt.Errorf("starting %s with the managed config failed: %v %s", app.Name, err, strings.TrimSpace(safe))
+		return fmt.Errorf("starting %s with the managed config failed", app.Name)
 	}
 	log("  + %s launched with its managed ChanMesh source", app.Name)
 	return nil

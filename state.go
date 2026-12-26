@@ -102,7 +102,7 @@ func seedCatalog() []CatalogApp {
 		{ID: "electriceel", Name: "Electric Eel", Kind: "media", Repo: "cygnusx-1-org/electriceel", PackageName: "org.cygnusx1.electriceel.stable", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Ad-free YouTube client for Android TV, forked from SmartTube."},
 		{ID: "owntv", Name: "OwnTV", Kind: "iptv", Repo: "ahXN00/OwnTV", PackageName: "tv.own.owntv", License: "GPL-3.0", Enabled: true, Notes: "Native Android TV IPTV player with Xtream, M3U, Stalker, EPG, catch-up, ExoPlayer, and mpv."},
 		{ID: "opentv", Name: "OpenTV", Kind: "iptv", Repo: "opentvproject/opentv", PackageName: "app.opentv", License: "GPL-3.0", Enabled: true, Notes: "Free open-source IPTV player for TV, Fire TV, phones, and tablets."},
-		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", License: "GPL-3.0", Enabled: true, Notes: "Free TiviMate-style alternative; evaluate before making it a fleet default."},
+		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", PackageName: "app.tiviate", License: "GPL-3.0", Enabled: true, AssetMatch: "Tiviate-", Notes: "Family setup player. Recipients add their own playlists on the TV or by phone. No automatic ChanMesh setup."},
 		{ID: "tellybox", Name: "Tellybox", Kind: "iptv", Repo: "Jonesyj83/tellybox", License: "Apache-2.0", Enabled: true, Notes: "Small FOSS Android TV IPTV player candidate with M3U/Xtream, XMLTV, recording, and multiview."},
 		{ID: "jellyfin", Name: "Jellyfin for Android TV", Kind: "media", Repo: "jellyfin/jellyfin-androidtv", PackageName: "org.jellyfin.androidtv", License: "GPL-2.0", Enabled: true, Notes: "Official open-source Jellyfin Android TV client."},
 		{ID: "tv-file-picker", Name: "TV File Picker", Kind: "utility", Repo: "mcalago/tv-file-picker", PackageName: "com.mcanalagoz.tvpicker", License: "GPL-3.0", Enabled: true, Notes: "Useful on boxes whose stock DocumentsUI/file picker is missing or broken."},
@@ -146,6 +146,14 @@ func mergeCatalogSeeds(in []CatalogApp) []CatalogApp {
 	out := make([]CatalogApp, 0, len(in)+len(seedCatalog()))
 	for _, app := range in {
 		app.ID = cleanID(app.ID)
+		if app.ID == "tiviate" && app.Repo == "Amitk2108/tiviate" && app.DirectURL == "" {
+			if app.PackageName == "" {
+				app.PackageName = "app.tiviate"
+			}
+			if app.AssetMatch == "" {
+				app.AssetMatch = "Tiviate-"
+			}
+		}
 		if app.ID == "opentv" && app.PackageName == "org.cygnusx1.electriceel.stable" && app.Repo == "opentvproject/opentv" && app.DirectURL == "" {
 			app.PackageName = "app.opentv"
 		}
@@ -387,6 +395,13 @@ func upsertBox(rec BoxRecord) error {
 			rec.ID = rec.Address
 		}
 		rec.Serial = normalizedSerial(rec.Serial)
+		book, err := readBook()
+		if err != nil {
+			return err
+		}
+		if _, ok := book.Devices[recipientKey(rec.Serial)]; ok || (len(book.Devices) > 0 && rec.Serial == "") {
+			return fmt.Errorf("verified household identity required; recipient TVs cannot join the fleet")
+		}
 		for _, existing := range s.Boxes {
 			exactTarget := (rec.ID != "" && (existing.ID == rec.ID || existing.Address == rec.ID)) ||
 				(rec.Address != "" && (existing.Address == rec.Address || existing.ID == rec.Address))

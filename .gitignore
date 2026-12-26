@@ -1,6 +1,15 @@
 # Runtime state
 *.log
 .gander/
+*.apk
+/data/
+*.key
+.env*
+state.json
+auth.json
+fleet-ledger.json*
+preview-ledger.json*
+/library/
 
 # Go
 /gander

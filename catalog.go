@@ -20,8 +20,9 @@ import (
 )
 
 type ghAsset struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
 }
 
 type ghRelease struct {
@@ -298,12 +299,16 @@ func extractAPKFromZip(path string) (string, error) {
 }
 
 func fileSHA256(path string) string {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("%x", sum)
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 func apkPackageName(path string) string {
@@ -467,11 +472,17 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 			}
 		}
 		pkg := app.PackageName
-		if detected := apkPackageName(path); detected != "" {
+		detected := apkPackageName(path)
+		newHash := fileSHA256(path)
+		if id == "tiviate" && !verifiedTiviate(app, rel, *asset, detected, newHash) {
+			failures = append(failures, "Tiviate: official stable APK verification failed")
+			log("  ! skipped Tiviate: check release, package ID and SHA-256")
+			continue
+		}
+		if detected != "" {
 			pkg = detected
 			learnPackageName(app.ID, detected)
 		}
-		newHash := fileSHA256(path)
 		if pkg != "" {
 			newVersion := apkVersionCode(path)
 			installedVersion := installedVersionCode(a, pkg)

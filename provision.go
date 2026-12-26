@@ -12,6 +12,7 @@ import (
 )
 
 type BoxInfo struct {
+	bundleIDs []string
 	Target    string     `json:"target"`
 	Name      string     `json:"name,omitempty"`
 	Model     string     `json:"model"`
@@ -66,6 +67,11 @@ func inspect(a ADB) (BoxInfo, error) {
 		}
 	}
 	info.PlayStore = pkgs["com.android.vending"]
+	for pkg := range bundledMedia {
+		if pkgs[pkg] {
+			info.bundleIDs = append(info.bundleIDs, pkg)
+		}
+	}
 	switch {
 	case pkgs["com.google.android.apps.tv.launcherx"]:
 		info.Family = "Google TV"
@@ -213,6 +219,10 @@ func provision(o ProvisionOpts, log logger) error {
 		return err
 	}
 	log("  %s %s, Android %s (SDK %s), serial %s", info.Maker, info.Model, info.Android, info.SDK, info.Serial)
+	return provisionConnected(a, info, o, false, log)
+}
+
+func provisionConnected(a ADB, info BoxInfo, o ProvisionOpts, family bool, log logger) error {
 	if !info.SetupDone {
 		return errors.New("finish the box's on-screen setup (Wi-Fi + Google sign-in or skip) first")
 	}
@@ -286,6 +296,9 @@ func provision(o ProvisionOpts, log logger) error {
 		if err := do("remove "+p, uninstall...); err != nil {
 			if err2 := do("disable "+p, "pm", "disable-user", "--user", "0", p); err2 != nil {
 				log("  ! could not remove %s", p)
+				if family {
+					problems = append(problems, "factory removal incomplete")
+				}
 				continue
 			}
 		}
@@ -306,11 +319,14 @@ func provision(o ProvisionOpts, log logger) error {
 					continue
 				}
 				if err := prepareQLauncher(a, pkg, do, log); err != nil {
+					if family {
+						problems = append(problems, "check launcher setup")
+					}
 					log("  ! %s first-run preparation did not finish: %v", app.Name, err)
 				}
 			}
 		}
-		if !o.DryRun {
+		if !o.DryRun && !family {
 			if err := configureInstalledPlayers(a, o.IP, installed, log); err != nil {
 				problems = append(problems, err.Error())
 				log("  ! player configuration failed: %v", err)

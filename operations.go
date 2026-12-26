@@ -49,6 +49,7 @@ func startOperation(kind string, fn func(logger) error) Operation {
 		}
 		ops.Unlock()
 	}
+	initial := *op
 	go func() {
 		err := fn(log)
 		ops.Lock()
@@ -67,7 +68,7 @@ func startOperation(kind string, fn func(logger) error) Operation {
 			op.Status = "done"
 		}
 	}()
-	return *op
+	return initial
 }
 
 func getOperation(id string) (Operation, bool) {
