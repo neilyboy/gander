@@ -630,7 +630,18 @@ func setupHome(a ADB, t slateTheme, ids []string, names map[string]string, do fu
 	if present, _ := packageInstalledForUser(a, pkg); !present {
 		return errors.New("QLauncher is not installed")
 	}
-	if resolvedHomePackage(a) != pkg && foregroundHome(a) != pkg {
+	if managedHomeRoute(a, resolvedHomePackage(a), pkg) {
+		if foregroundPackage(a) != pkg {
+			_, _ = a.sh("input", "keyevent", "KEYCODE_WAKEUP")
+			_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
+			for i := 0; i < 10 && foregroundPackage(a) != pkg; i++ {
+				time.Sleep(650 * time.Millisecond)
+			}
+			if foregroundPackage(a) != pkg {
+				return errors.New("Launcher step: managed Home did not answer")
+			}
+		}
+	} else if foregroundHome(a) != pkg {
 		if err := prepareQLauncher(a, pkg, do, log); err != nil {
 			return fmt.Errorf("launcher first run: %v", err)
 		}

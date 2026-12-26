@@ -220,6 +220,11 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 		if strings.HasPrefix(err.Error(), "Launcher step:") {
 			return "failed", err.Error()
 		}
+		for _, stage := range []string{"launcher first run", "building the home screen", "copying the home screen", "the launcher's import screen", "QLauncher is not installed", "pick at least one app", "cannot place", "could not download"} {
+			if strings.HasPrefix(err.Error(), stage) {
+				return "failed", "Launcher step: " + stage
+			}
+		}
 		return "failed", "Check launcher import preview"
 	}
 	time.Sleep(3 * time.Second)
