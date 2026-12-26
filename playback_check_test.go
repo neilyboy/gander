@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestRecoveryHistoryOverlappingSamples(t *testing.T) {
+	a := frameSample{pid: 123}
+	raw := "retry retry_started 1800000000123\nretry retry_ready 1800000000999\nretry retry_started 1800000002211\nretry private 1800000003000\nretry retry_limit -1"
+	r := playbackResult(a, a, raw)
+	if r.Recovery["retry_started"] != 2 || len(r.marks) != 3 || playbackResult(a, frameSample{pid: 321}, raw).Recovery != nil {
+		t.Fatal("event filtering")
+	}
+	h := playbackHistory{}
+	h.record(1800000005, r)
+	h.record(1800000065, r)
+	if len(h.Events) != 3 {
+		t.Fatal(h.Events)
+	}
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), "private") || strings.Contains(string(b), "180000000") {
+		t.Fatal("raw content escaped")
+	}
+}
+
 func TestRelayEvidence(t *testing.T) {
 	ms := int64(140)
 	age := 12

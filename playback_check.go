@@ -31,10 +31,13 @@ logcat -d -v epoch --pid="$pid" -t 2500 2>/dev/null | awk -v now="$now" '
 $1+0>1000000000 && $1<=now+1 {seen=1;if($1<now-300)next
  if(/ExoPlayerImplInternal: Playback error/){errors++;last=$1}
  if(/LoadTask:.*ArrayIndexOutOfBoundsException/){parser++;last=$1}
+ if($5=="TumbleHealth:" && NF==6 && $6~/^retry_(started|avoided|ready|limit)$/)printf "retry %s %.0f\n",$6,$1*1000
 } END{if(seen)print "events",errors+0,parser+0;if(last)print "age",int(now-last)}'
 `
 
 type playbackReport struct {
+	Recovery map[string]int `json:"recovery,omitempty"`
+	marks    []retryMark
 	Relay    *relayReading `json:"relay,omitempty"`
 	Note     string        `json:"note,omitempty"`
 	EventAge *int          `json:"eventAge,omitempty"`
@@ -45,6 +48,18 @@ type playbackReport struct {
 	Errors   *int          `json:"errors,omitempty"`
 	Parser   *int          `json:"parser,omitempty"`
 	Streams  *int          `json:"streams,omitempty"`
+}
+
+type retryMark struct {
+	kind string
+	ms   int64
+}
+
+var retryLabels = map[string]string{
+	"retry_started": "TumbleTV started a reconnect",
+	"retry_ready":   "TumbleTV reported ready after retry",
+	"retry_avoided": "TumbleTV resumed before retry",
+	"retry_limit":   "TumbleTV reached its retry limit",
 }
 
 type frameSample struct {
@@ -88,6 +103,17 @@ func playbackResult(a, b frameSample, raw string) playbackReport {
 	for _, line := range strings.Split(raw, "\n") {
 		v := strings.Fields(line)
 		if len(v) < 2 {
+			continue
+		}
+		if v[0] == "retry" && len(v) == 3 && a.pid == b.pid && b.pid > 0 && retryLabels[v[1]] != "" && len(r.marks) < 2500 {
+			ms, err := strconv.ParseInt(v[2], 10, 64)
+			if err == nil && ms >= 1000000000000 && ms < 10000000000000 {
+				if r.Recovery == nil {
+					r.Recovery = map[string]int{}
+				}
+				r.Recovery[v[1]]++
+				r.marks = append(r.marks, retryMark{v[1], ms})
+			}
 			continue
 		}
 		x, e := strconv.Atoi(v[1])

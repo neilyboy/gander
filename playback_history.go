@@ -29,6 +29,7 @@ type playbackHistory struct {
 	Pending              string `json:",omitempty"`
 	LastError, LastIssue int64  `json:",omitempty"`
 	Generation           uint64
+	LastRetry            map[string]int64 `json:",omitempty"`
 }
 type playbackBook map[string]*playbackHistory
 
@@ -80,6 +81,7 @@ func (h *playbackHistory) trim(now int64) bool {
 		h.Pending = ""
 		h.LastError = 0
 		h.LastIssue = 0
+		h.LastRetry = nil
 		changed = true
 	}
 	return changed
@@ -104,6 +106,16 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 	}
 	bucket := &h.Hours[len(h.Hours)-1]
 	event := func(label string) { h.Events = append(h.Events, playbackEvent{At: now, Label: label}) }
+	for _, m := range r.marks {
+		if m.ms <= h.LastRetry[m.kind] || retryLabels[m.kind] == "" {
+			continue
+		}
+		if h.LastRetry == nil {
+			h.LastRetry = map[string]int64{}
+		}
+		h.LastRetry[m.kind] = m.ms
+		event(retryLabels[m.kind])
+	}
 	moving := r.State == "Video advancing"
 	still := r.State == "No frame advance sampled"
 	switch {

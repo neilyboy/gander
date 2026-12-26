@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Activity} from 'lucide-react'
 import PlaybackHistory from './PlaybackHistory'
 
-type Reading={state:string;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
+type Reading={state:string;recovery?:Record<string,number>;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
 const issues:Record<string,string>={timeout:'Packet timeout',gap:'Packet gap',connect:'Connection timeout',ended:'Feed ended',interruption:'Feed interrupted'}
 const packetAge=(ms:number)=>ms<0?'Waiting':ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
 type Sample=Reading&{at:number}
@@ -49,6 +49,13 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
     ['Player errors',current.errors??'Unknown'],
     ['Parser errors',current.parser??'Unknown']
    ].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+   <strong>TumbleTV · last five minutes</strong>
+   {current.recovery?<dl>
+    <div><dt>Reconnects started</dt><dd>{current.recovery.retry_started??0}</dd></div>
+    <div><dt>Retries avoided</dt><dd>{current.recovery.retry_avoided??0}</dd></div>
+    <div><dt>Player ready after retry</dt><dd>{current.recovery.retry_ready??0}</dd></div>
+    <div><dt>Retry limit reached</dt><dd>{current.recovery.retry_limit??0}</dd></div>
+   </dl>:<p>No recovery events observed. Older builds do not report retries.</p>}
    <strong>ChanMesh · login activity</strong>
    <p>{current.note||'Relay status unavailable. TV measurements are independent.'}</p>
    {current.relay&&<dl>
