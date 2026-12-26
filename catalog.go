@@ -26,6 +26,7 @@ type ghAsset struct {
 }
 
 type ghRelease struct {
+	Draft      bool      `json:"draft"`
 	Tag        string    `json:"tag_name"`
 	Prerelease bool      `json:"prerelease"`
 	Assets     []ghAsset `json:"assets"`
@@ -84,6 +85,16 @@ func githubJSON(url string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
+func stableRelease(r ghRelease, err error) (ghRelease, error) {
+	if err != nil {
+		return ghRelease{}, err
+	}
+	if r.Draft || r.Prerelease || r.Tag == "" || len(r.Assets) == 0 || candidateTag.MatchString(r.Tag) {
+		return ghRelease{}, errors.New("no published stable release with assets; use the candidate pilot for prereleases")
+	}
+	return r, nil
+}
+
 func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 	if repo == "" {
 		return ghRelease{}, errors.New("no GitHub repository configured")
@@ -112,7 +123,7 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 				break
 			}
 			for _, candidate := range all {
-				if candidate.Prerelease {
+				if candidate.Prerelease && !candidate.Draft {
 					r = candidate
 					found = true
 					break
@@ -124,18 +135,8 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 		}
 	} else {
 		err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
-		if err != nil || len(r.Assets) == 0 {
-			var all []ghRelease
-			if err2 := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err2 != nil {
-				if err != nil {
-					return r, err
-				}
-				return r, err2
-			}
-			if len(all) == 0 {
-				return r, errors.New("no GitHub releases")
-			}
-			r = all[0]
+		if _, err = stableRelease(r, err); err != nil {
+			return ghRelease{}, err
 		}
 	}
 	releaseCache.Lock()
