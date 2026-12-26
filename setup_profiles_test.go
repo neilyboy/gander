@@ -25,6 +25,13 @@ func TestTemplateLifecycleAndIsolation(t *testing.T) {
 	const create = `{"action":"create","profile":{"name":"Sample","live":true,"silo":true,"vpn":{"route":"home"}}}`
 	post(create, true)
 	post(create, false)
+	post(`{"action":"create","profile":{"name":"Pinned","household":true,"preview":true,"live":true}}`, false)
+	post(`{"action":"create","profile":{"name":"Pinned","household":true,"silo":true}}`, false)
+	if !strings.Contains(post(`{"action":"create","profile":{"name":"Pinned","household":true,"live":true}}`, true), `"household":true`) {
+		t.Fatal("missing build policy")
+	}
+	post(`{"action":"remove","profile":{"name":"Pinned"}}`, true)
+	post(`{"action":"create","profile":{"name":"Pinned","baseline":"stale","live":true}}`, false)
 	for _, field := range []string{"address", "serial", "password", "peerId", "siloUrl", "user", "chanmesh"} {
 		post(strings.Replace(create, `"live":true`, `"live":true,"`+field+`":"forbidden"`, 1), false)
 	}

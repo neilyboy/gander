@@ -4,7 +4,7 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
-In Box setup, select **Use household builds for this deployment** after choosing a TV and profile. Check saved builds compares local signed APKs with a registered household TV without launching apps. Home uses the pinned launcher. Live TV or a TumbleTV tile uses the pinned player. Deploy repeats the checks, installs missing packages only, and stops on a conflicting installation or active pilot. No automatic downgrade or catalog substitution. Profile and target changes reset the selection. Optional apps, scene, login and VPN are still separate choices.
+In Box setup, select **Use household builds for this deployment** after choosing a TV and profile. Check saved builds compares local signed APKs with a registered household TV without launching apps. Home uses the pinned launcher. Live TV or a TumbleTV tile uses the pinned player. Deploy repeats the checks, installs missing packages only, and stops on a conflicting installation or active pilot. No automatic downgrade or catalog substitution. Changing targets resets the selection. Profiles remember the policy, not a specific version or baseline key. Reload the profile after a promotion. Optional apps, scene, login and VPN are still separate choices.
 
 During a launcher pilot an idle TV with an existing active QLauncher accessibility override can recover a disabled stock system launcher. Gander never grants an override during this repair. If the fallback, routing or visible layout needs attention, correct the TV and use Retry now in Fleet history. Completed rooms stay complete. Signature, identity and integrity failures are not cleared by this action.
 

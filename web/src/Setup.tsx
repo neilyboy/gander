@@ -9,7 +9,7 @@ type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;cha
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
-type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean}
+type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
 type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[]}
 type AuditRow={name:string;report?:Audit;error?:string;layout:string}
 const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
@@ -96,6 +96,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [user,setUser]=useState('')
  const [preview,setPreview]=useState(false)
  const [pin,setPin]=useState('')
+ const [baselineKey,setBaselineKey]=useState('')
  const [pinReport,reportPins]=useState<{key:string;lines:string[]}>()
  const [checkingPins,checkBusy]=useState(false)
  const [silo,setSilo]=useState(false)
@@ -147,8 +148,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  function nameOf(id:string){return builtIn[id]||state.catalog.find(a=>a.id===id)?.name||found.find(a=>a.id===id)?.name||id.replace(/^pkg:/,'')}
  function useProfile(p:BoxTemplate){
   if(!target||!opts)return
+  if(p.household&&!baselineKey){notify('Load the household baseline before using this profile.');return}
   setApplied(p.name);setDraft(p.name);setFocus(0);setSharedOK(false)
-  setPin('')
+  setPin(p.household?baselineKey:'')
   setCleanup(!!p.cleanup)
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
@@ -161,7 +163,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!name)return
   const exists=profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())
   if((remove||exists)&&!confirm((remove?'Remove':'Replace')+' profile “'+name+'”? This does not change any TV.'))return
-  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup}
+  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup,household:!!pin}
   if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
   if(vpn)profile.vpn={route,lockdown:route==='all'&&lockdown}
   setBusy(true)
@@ -197,6 +199,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  }
  const problems:string[]=[]
  if(!target)problems.push('Pick a box.')
+ if(pin&&pin!==baselineKey)problems.push('Household builds changed. Reload the profile or reselect household builds.')
  if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
  if(cleanup&&!reference)problems.push('Save and verify this TV before factory cleanup.')
  if(applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
@@ -251,7 +254,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <p className="muted">Pick a box, then load a profile to review and adjust it. Accounts, Silo addresses and VPN peers stay with each box.</p>
      <div className="profileShelf">{profiles.map(p=><button type="button" key={p.name} aria-pressed={applied===p.name} disabled={!target||!opts||busy} onClick={()=>useProfile(p)}>
        {p.theme&&<img src={'/slate/'+p.theme.scene+'.jpg'} alt=""/>}
-       <span><b>{p.name}</b><small>{[p.theme&&title(p.theme.scene)+' · '+p.tiles?.length+' apps',p.vpn&&'VPN',p.live&&'Live TV',p.silo&&'Silo'].filter(Boolean).join(' · ')}</small></span>
+       <span><b>{p.name}</b><small>{[p.theme&&title(p.theme.scene)+' · '+p.tiles?.length+' apps',p.household&&'Household builds',p.vpn&&'VPN',p.live&&'Live TV',p.silo&&'Silo'].filter(Boolean).join(' · ')}</small></span>
      </button>)}</div>
      <div className="buttonrow"><input aria-label="Deployment profile name" maxLength={48} placeholder="Name these settings" value={draft} onChange={e=>setDraft(e.target.value)}/>
       <button type="button" disabled={busy||!draft.trim()||!anything} onClick={()=>saveProfile()}>Save profile</button>
@@ -259,7 +262,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      </div>
      <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
-    <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
+    <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onBaseline={setBaselineKey} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
     {pin&&<section className="card"><h2>Household build check</h2>
      <p>Compare saved files with the selected TV without installing or opening apps. Deploy checks again.</p>
      <button type="button" disabled={busy||checkingPins||!target||(!look&&!live)} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
@@ -336,6 +339,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      }}>{rows[0].report.cleanup.length?'Apply factory cleanup only':'Verify factory cleanup'}</button>}
      {applied&&<p className="muted">Starting from {applied}. Changes apply only to the selected TV.</p>}
      <ul className="plan">
+      {pin&&<li>Approved household builds · no replacements</li>}
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {cleanup&&<li>Disable eligible factory extras</li>}
       {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}

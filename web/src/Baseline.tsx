@@ -3,7 +3,7 @@ import {ShieldCheck} from 'lucide-react'
 
 type Room={id:string;name?:string;address:string}
 type Baseline={Bundle?:Record<string,string>;Key:string;Reference:string;Digest:string;Version:number;Theme:{scene:string;tone:string;clock:string;shape:string;size:string};Tiles:string[];Names?:Record<string,string>}
-type Props={boxes:Room[];revision?:number;source?:Room;api:(path:string,body?:any)=>Promise<any>;notify:(s:string)=>void;pin:string;onPin:(key:string)=>void}
+type Props={boxes:Room[];revision?:number;source?:Room;api:(path:string,body?:any)=>Promise<any>;notify:(s:string)=>void;pin:string;onPin:(key:string)=>void;onBaseline:(key:string)=>void}
 const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'YouTube','gander-launcher':'QLauncher'}
 type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
 type Result={id:string;report?:Check;error?:string}
@@ -28,8 +28,9 @@ function verdict(r:Result){
  return apps.every(x=>x==='Exact')?'Exact':'Compatible'
 }
 
-export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin}:Props){
+export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin,onBaseline}:Props){
  const [base,setBase]=useState<Baseline|null>()
+ useEffect(()=>onBaseline(base?.Key||''),[base?.Key,onBaseline])
  const [picked,pick]=useState<string[]>([])
  const [rows,setRows]=useState<string[]>([])
  const [review,setReview]=useState(false)
@@ -187,7 +188,7 @@ export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin
    <small>{base.Theme.scene} · {base.Theme.tone} · clock {base.Theme.clock}</small>
    <small>{base.Tiles.map(id=>base.Names?.[id]||labels[id]||id).join(' / ')}</small></div>
    <details><summary>SHA-256</summary><code>{base.Digest}</code></details></div>}
-  {base&&<label className="check"><input type="checkbox" checked={!!pin} disabled={!pin&&!!pilot} onChange={e=>onPin(e.target.checked?base.Key:'')}/><span>Use household builds for this deployment<small>Use saved QLauncher and TumbleTV files for the selected features. Installs missing apps only. Different versions stop setup for review. This choice is not saved in profiles.</small></span></label>}
+  {base&&<label className="check"><input type="checkbox" checked={!!pin} disabled={!pin&&!!pilot} onChange={e=>onPin(e.target.checked?base.Key:'')}/><span>Use household builds for this deployment<small>Use saved QLauncher and TumbleTV files for the selected features. Installs missing apps only. Different versions stop setup for review. Profiles remember this choice, not specific versions.</small></span></label>}
   {pin&&base&&pin!==base.Key&&<p role="alert">The baseline changed. Clear and reselect household builds.</p>}
   {!review&&<div className="buttonrow">
   {base&&<button className="primary" disabled={busy||scanning||!boxes.length} onClick={verify}>{scanning?'Checking '+Math.min(checks.length+1,boxes.length)+' of '+boxes.length:'Verify household'}</button>}

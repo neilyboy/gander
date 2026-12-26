@@ -14,21 +14,25 @@ import (
 // Deliberately not a setupRequest. A profile cannot contain a device, peer,
 // service address or login. Applying it only fills a form, never runs a job.
 type boxTemplate struct {
-	Cleanup bool              `json:"cleanup,omitempty"`
-	Name    string            `json:"name"`
-	Theme   *slateTheme       `json:"theme,omitempty"`
-	Tiles   []string          `json:"tiles,omitempty"`
-	Names   map[string]string `json:"names,omitempty"`
-	VPN     *setupVPN         `json:"vpn,omitempty"`
-	Live    bool              `json:"live"`
-	Preview bool              `json:"preview"`
-	Silo    bool              `json:"silo"`
-	Reboot  bool              `json:"reboot"`
+	Household bool              `json:"household,omitempty"`
+	Cleanup   bool              `json:"cleanup,omitempty"`
+	Name      string            `json:"name"`
+	Theme     *slateTheme       `json:"theme,omitempty"`
+	Tiles     []string          `json:"tiles,omitempty"`
+	Names     map[string]string `json:"names,omitempty"`
+	VPN       *setupVPN         `json:"vpn,omitempty"`
+	Live      bool              `json:"live"`
+	Preview   bool              `json:"preview"`
+	Silo      bool              `json:"silo"`
+	Reboot    bool              `json:"reboot"`
 }
 
 var templateMu sync.Mutex
 
 func (p boxTemplate) valid() error {
+	if p.Household && (p.Preview || p.Theme == nil && !p.Live) {
+		return errors.New("household builds require Home or Live TV without preview updates")
+	}
 	if p.Name == "" || len(p.Name) > 64 || strings.ContainsAny(p.Name, "\r\n\t") {
 		return errors.New("choose a short profile name")
 	}
