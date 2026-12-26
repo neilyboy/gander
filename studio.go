@@ -1,0 +1,314 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Only fixed artwork and bounded presentation fields cross the recipient boundary.
+type homeDesign struct {
+	Palette           string
+	Player            string
+	Order             []string
+	Clock, Titles     bool
+	Size, Gap, Radius int
+	Accent            string
+}
+
+var homePackages = map[string]string{"qlauncher": "org.cygnusx1.qlauncher", "tumbletv": "tv.vanilla.live", "tiviate": "app.tiviate", "silo": "org.siloserver.silo", "electriceel": "org.cygnusx1.electriceel.stable"}
+var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {22, 30, 62, 255}, "Ember": {52, 26, 32, 255}}
+var accentPattern = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
+
+func (d homeDesign) valid() bool {
+	_, ok := swatches[d.Palette]
+	return ok && accentPattern.MatchString(d.Accent) && (d.Player == "tiviate" || d.Player == "tumbletv") && len(d.Order) == 3 && slices.Contains(d.Order, d.Player) && slices.Contains(d.Order, "silo") && slices.Contains(d.Order, "electriceel") && d.Gap >= 1 && d.Gap <= 16 && d.Size >= 5 && d.Size <= 15 && d.Radius >= 0 && d.Radius <= 10
+}
+func (d homeDesign) tint() color.RGBA {
+	v, _ := strconv.ParseUint(d.Accent[1:], 16, 32)
+	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}
+}
+func (d homeDesign) wallpaper() image.Image {
+	im := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	bg, t := swatches[d.Palette], d.tint()
+	for y := 0; y < 1080; y++ {
+		for x := 0; x < 1920; x++ {
+			u, v := float64(x)/1920, float64(y)/1080
+			k := .18 * math.Exp(-6*(u-.65)*(u-.65)-5*(v-1.2)*(v-1.2))
+			mix := func(b, a uint8) uint8 { return uint8(float64(b)*(1-.38*(u+v)) + float64(a)*k) }
+			im.SetRGBA(x, y, color.RGBA{mix(bg.R, t.R), mix(bg.G, t.G), mix(bg.B, t.B), 255})
+		}
+	}
+	return im
+}
+func (d homeDesign) icon(id string) image.Image {
+	im := image.NewRGBA(image.Rect(0, 0, 512, 288))
+	t := d.tint()
+	for y := 0; y < 288; y++ {
+		for x := 0; x < 512; x++ {
+			im.SetRGBA(x, y, color.RGBA{uint8(14 + y/32), uint8(25 + y/25), uint8(35 + y/24), 255})
+		}
+	}
+	path := func(points ...int) {
+		for i := 2; i < len(points); i += 2 {
+			x, y := points[i-2], points[i-1]
+			dx, dy := points[i]-x, points[i+1]-y
+			n := max(1, int(math.Hypot(float64(dx), float64(dy))*2))
+			for j := 0; j <= n; j++ {
+				for a := -6; a <= 6; a++ {
+					for b := -6; b <= 6; b++ {
+						if a*a+b*b <= 36 {
+							im.SetRGBA(x+j*dx/n+a, y+j*dy/n+b, t)
+						}
+					}
+				}
+			}
+		}
+	}
+	switch id {
+	case "electriceel":
+		path(273, 57, 199, 155, 257, 155, 239, 231, 313, 128, 255, 128, 273, 57)
+	case "silo":
+		path(183, 90, 329, 90, 329, 207, 183, 207, 183, 90)
+		path(163, 112, 163, 185)
+		path(349, 112, 349, 185)
+		path(240, 123, 282, 149, 240, 175, 240, 123)
+	default:
+		path(159, 72, 353, 72, 353, 193, 159, 193, 159, 72)
+		path(222, 218, 290, 218)
+		path(190, 137, 222, 137, 243, 104, 268, 163, 286, 137, 322, 137)
+	}
+	return im
+}
+
+// A theme never carries settings backups, account data, categories or overrides.
+func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
+	if !d.valid() {
+		return nil, errors.New("invalid design")
+	}
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	add := func(name string, v any) error {
+		w, e := z.Create(name)
+		if e != nil {
+			return e
+		}
+		if im, ok := v.(image.Image); ok {
+			return png.Encode(w, im)
+		}
+		return json.NewEncoder(w).Encode(v)
+	}
+	kind, wall := "theme", "assets/wallpapers/home.png"
+	if keys != nil {
+		kind = "settings"
+		wall = "assets/theme/wallpapers/home.png"
+	}
+	t := d.tint()
+	argb := int32(0xff000000 | uint32(t.R)<<16 | uint32(t.G)<<8 | uint32(t.B))
+	settings := map[string]any{"appearance.accent": argb, "clock.show": d.Clock, "cards.show_title": d.Titles, "cards.size": float64(d.Size) / 10, "cards.spacing": d.Gap, "cards.rounded_corners": float64(d.Radius) / 10, "focus.glow_color": argb, "wallpaper.provider": "78edbc3e-7e0e-49b6-8bf0-3787ee67b1c8"}
+	manifest := map[string]any{"format": "qlauncher-backup", "formatVersion": 1, "kind": kind, "name": "Gander " + d.Palette, "author": "Gander", "createdAt": time.Now().UnixMilli()}
+	if e := add("manifest.json", manifest); e != nil {
+		return nil, e
+	}
+	if keys != nil {
+		settings["internal.default_category_id"] = 23
+		apps := map[string]any{}
+		items := []string{}
+		titles := map[string]string{d.Player: "Live TV", "silo": "Library", "electriceel": "Videos"}
+		for _, id := range d.Order {
+			key := keys[id]
+			if !strings.HasPrefix(key, "app:"+homePackages[id]+"/") {
+				return nil, errors.New("missing verified launch activity")
+			}
+			items = append(items, key)
+			apps[key] = map[string]string{"title": titles[id], "iconUri": "file://qlauncher-files:/icons/" + id + ".png"}
+			if e := add("assets/icons/"+id+".png", d.icon(id)); e != nil {
+				return nil, e
+			}
+		}
+		if e := add("apps.json", map[string]any{"items": apps}); e != nil {
+			return nil, e
+		}
+		if e := add("categories.json", map[string]any{"lastUserId": 23, "categories": []any{map[string]any{"id": 23, "type": 0, "title": "Gander", "items": items, "hasMovingSelection": true}}}); e != nil {
+			return nil, e
+		}
+	}
+	if e := add("settings.json", settings); e != nil {
+		return nil, e
+	}
+	if e := add(wall, d.wallpaper()); e != nil {
+		return nil, e
+	}
+	if e := z.Close(); e != nil {
+		return nil, e
+	}
+	return buf.Bytes(), nil
+}
+func freshLayout(r familyRequest, a ADB) error {
+	d := r.Design
+	if d == nil || !d.valid() || !r.Home || len(r.Apps) != 4 {
+		return errors.New("select the complete Home blueprint")
+	}
+	for _, id := range append(slices.Clone(d.Order), "qlauncher") {
+		app, ok := catalogAppByID(id)
+		if !ok || !slices.Contains(r.Apps, id) || app.PackageName != homePackages[id] {
+			return errors.New("blueprint and package selection differ")
+		}
+	}
+	raw, err := a.sh("pm", "list", "packages", "-u", "--user", "0")
+	if err != nil || !packageListHas(raw, "android") || packageListHas(raw, homePackages["qlauncher"]) {
+		return errors.New("layout import requires a new box without prior QLauncher data; deselect the layout")
+	}
+	return nil
+}
+func activityKey(raw, pkg string) string {
+	for _, line := range strings.Split(raw, "\n") {
+		p, c, ok := strings.Cut(strings.TrimSpace(line), "/")
+		if ok && p == pkg && c != "" && !strings.ContainsAny(c, " /\t") {
+			if strings.HasPrefix(c, ".") {
+				c = p + c
+			}
+			return "app:" + p + "/" + c
+		}
+	}
+	return ""
+}
+func stageLayout(a ADB, d homeDesign) error {
+	keys := map[string]string{}
+	for _, id := range d.Order {
+		pkg := homePackages[id]
+		for _, cat := range []string{"LEANBACK_LAUNCHER", "LAUNCHER"} {
+			raw, e := a.sh("cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category."+cat, "-p", pkg)
+			if e == nil {
+				keys[id] = activityKey(raw, pkg)
+				if keys[id] != "" {
+					break
+				}
+			}
+		}
+	}
+	data, e := d.archive(keys)
+	if e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(dataDir, "home-*.qlbackup")
+	if e != nil {
+		return errors.New("cannot stage layout")
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(data)
+	if f.Close() != nil || e != nil {
+		return errors.New("cannot save layout")
+	}
+	remote := fmt.Sprintf("/sdcard/Download/Gander-%x.qlbackup", sha256.Sum256(data))
+	if _, e = a.run(time.Minute, "push", f.Name(), remote); e != nil {
+		return errors.New("layout transfer failed")
+	}
+	out, e := a.sh("am", "start", "-n", "org.cygnusx1.qlauncher/.settings.backup.ImportActivity", "-a", "android.intent.action.VIEW", "-d", "file://"+remote)
+	if e != nil || strings.Contains(out, "Error") {
+		return errors.New("open the Gander layout in Downloads on the TV")
+	}
+	return nil
+}
+
+func registerStudio(m *http.ServeMux) {
+	m.HandleFunc("POST /api/home/theme", func(w http.ResponseWriter, r *http.Request) {
+		var d homeDesign
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&d) != nil || !d.valid() {
+			writeErr(w, errors.New("invalid Home design"))
+			return
+		}
+		data, e := d.archive(nil)
+		name := fmt.Sprintf("Gander-%s-%.12x.qltheme", d.Palette, sha256.Sum256(data))
+		if e != nil || saveArtifact("qlauncher", name, bytes.NewReader(data)) != nil {
+			writeErr(w, errors.New("check the QLauncher config adapter"))
+			return
+		}
+		writeJSON(w, map[string]string{"name": name})
+	})
+	m.HandleFunc("POST /api/home/check", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			ID     string
+			Player string
+		}
+		if decodeBody(r, &q) != nil || (q.Player != "tumbletv" && q.Player != "tiviate") {
+			writeErr(w, errors.New("choose a blueprint"))
+			return
+		}
+		b, ok := boxByID(q.ID)
+		if !ok || normalizedSerial(b.Serial) == "" {
+			writeErr(w, errors.New("verify the saved serial first"))
+			return
+		}
+		a, e := connect(b.ID, func(string) {})
+		if e != nil || adbDeviceSerial(a) != b.Serial {
+			writeErr(w, errors.New("offline or identity not verified"))
+			return
+		}
+		info, e := inspect(a)
+		if e != nil || info.Serial != b.Serial || !info.SetupDone {
+			writeErr(w, errors.New("TV inspection incomplete"))
+			return
+		}
+		on, e := sweepEnabled(a)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		ids := []string{"qlauncher", q.Player, "silo", "electriceel"}
+		keep, e := sweepKeep(ids, loadState().Catalog)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		versions := map[string]int64{}
+		missing, disabled := []string{}, []string{}
+		for _, id := range ids {
+			pkg := homePackages[id]
+			app, ok := catalogAppByID(id)
+			if !ok || app.PackageName != pkg {
+				writeErr(w, errors.New("review the catalog package for "+id))
+				return
+			}
+			if on[pkg] {
+				versions[id] = installedVersionCode(a, pkg)
+				continue
+			}
+			present, e := packageInstalledForUser(a, pkg)
+			if e != nil {
+				writeErr(w, errors.New("package check incomplete"))
+				return
+			}
+			if present {
+				disabled = append(disabled, id)
+			} else {
+				missing = append(missing, id)
+			}
+		}
+		df, _ := a.sh("df", "-k", "/data")
+		role, _ := a.sh("cmd", "role", "get-role-holders", "android.app.role.HOME")
+		home := resolvedHomePackage(a) == homePackages["qlauncher"] || slices.Contains(strings.Fields(role), homePackages["qlauncher"])
+		if adbDeviceSerial(a) != b.Serial {
+			writeErr(w, errors.New("identity changed"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"home": home, "versions": versions, "missing": missing, "disabled": disabled, "sweep": classifySweep(info, on, keep), "free": freeMiB(df), "backup": info.HasBackup})
+	})
+}

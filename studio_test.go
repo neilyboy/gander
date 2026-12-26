@@ -1,0 +1,96 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func sampleDesign() homeDesign {
+	return homeDesign{Palette: "Midnight", Player: "tumbletv", Order: []string{"silo", "tumbletv", "electriceel"}, Clock: true, Titles: true, Gap: 9, Size: 11, Radius: 5, Accent: "#87f4ce"}
+}
+func TestHomeArchives(t *testing.T) {
+	d := sampleDesign()
+	for _, full := range []bool{false, true} {
+		var keys map[string]string
+		if full {
+			keys = map[string]string{}
+			for _, id := range d.Order {
+				pkg := homePackages[id]
+				keys[id] = activityKey("unrelated/.Main\n"+pkg+"/.Test", pkg)
+				if keys[id] != "app:"+pkg+"/"+pkg+".Test" {
+					t.Fatal("activity mismatch")
+				}
+			}
+		}
+		raw, e := d.archive(keys)
+		if e != nil {
+			t.Fatal(e)
+		}
+		z, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+		if e != nil {
+			t.Fatal(e)
+		}
+		entries := map[string]string{}
+		for _, f := range z.File {
+			r, e := f.Open()
+			if e != nil {
+				t.Fatal(e)
+			}
+			data, e := io.ReadAll(r)
+			r.Close()
+			if e != nil {
+				t.Fatal(e)
+			}
+			if strings.HasSuffix(f.Name, ".png") {
+				if _, e := png.Decode(bytes.NewReader(data)); e != nil {
+					t.Fatal(e)
+				}
+			} else if !json.Valid(data) {
+				t.Fatal(f.Name)
+			}
+			entries[f.Name] = string(data)
+		}
+		if z.File[0].Name != "manifest.json" || entries["settings.json"] == "" || entries["reddit_login.json"] != "" {
+			t.Fatal("bad archive")
+		}
+		if full {
+			if len(entries) != 8 || strings.Index(entries["categories.json"], keys["silo"]) >= strings.Index(entries["categories.json"], keys["tumbletv"]) || !strings.Contains(entries["apps.json"], "Live TV") {
+				t.Fatal("layout differs")
+			}
+		} else if len(entries) != 3 || entries["assets/wallpapers/home.png"] == "" || !strings.Contains(entries["manifest.json"], "\"theme\"") {
+			t.Fatal("theme must not replace layout")
+		}
+	}
+}
+func TestStudioRejectsForeignFields(t *testing.T) {
+	withTestState(t, defaultState())
+	m := http.NewServeMux()
+	registerStudio(m)
+	d := sampleDesign()
+	b, _ := json.Marshal(d)
+	for _, raw := range []string{strings.Replace(string(b), "Midnight", "../invalid", 1), strings.Replace(string(b), "silo", "tiviate", 1), strings.Replace(string(b), "{", "{\"source\":\"not allowed\",", 1)} {
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, httptest.NewRequest("POST", "/api/home/theme", strings.NewReader(raw)))
+		if w.Code != 400 {
+			t.Fatal("invalid design accepted")
+		}
+	}
+	if _, e := d.archive(map[string]string{}); e == nil {
+		t.Fatal("missing activities accepted")
+	}
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, httptest.NewRequest("POST", "/api/home/theme", bytes.NewReader(b)))
+	if w.Code != 200 || len(listConfigArtifacts()) != 1 {
+		t.Fatal(w.Body.String())
+	}
+	if e := freshLayout(familyRequest{Design: &d, Apps: []string{"qlauncher", "tiviate", "silo", "electriceel"}, Home: true}, ADB{}); e == nil || !strings.Contains(e.Error(), "differ") {
+		t.Fatal("mismatched player must stop before ADB")
+	}
+}

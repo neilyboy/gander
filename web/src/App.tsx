@@ -1,4 +1,6 @@
 import Workspace,{meshOrigin} from './Workspace'
+import Studio,{Design} from './Studio'
+import {Palette} from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Monitor, Send, Package, Boxes, Folder, Cable, History, ShieldCheck, Bird, UploadCloud, Sun, Moon, LogOut } from 'lucide-react';
 import {LayoutDashboard,CalendarClock,RefreshCw,ChevronRight,Radio,Activity,Search,SlidersHorizontal,CheckCircle2,TriangleAlert,Clock3,Info} from 'lucide-react';
@@ -58,20 +60,24 @@ function cx(...parts: Array<string | false | undefined>) { return parts.filter(B
 
 const tabs = [
   ['overview','Overview'],
+  ['home','Gander Home'],
   ['family','Friends & Family'],
   ['fleet', 'Fleet'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
-const icons = [LayoutDashboard,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
+const icons = [LayoutDashboard,Palette,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
 type Tab = typeof tabs[number][0];
 const tabFromURL=():Tab=>tabs.find(([key])=>key===location.hash.slice(1).split('/')[0])?.[0]||'overview'
 const planPages:Record<string,string>={'#plans/history':'History','#plans/sync':'TV sync','#plans/library':'APK library','#plans/profiles':'Profiles'}
 
 export default function App() {
+  const [design,designForFamily]=useState<Design>()
+  const [repair,prepare]=useState<{id:string;apps:string[]}>()
   const [light,toggle]=useState(()=>{try{return localStorage.getItem('gander-theme')==='light'}catch{return false}});
   useEffect(()=>{document.documentElement.dataset.theme=light?'light':'dark';try{localStorage.setItem('gander-theme',light?'light':'dark')}catch{}},[light]);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [authError, setAuthError] = useState('');
   const [tab, selectTab] = useState<Tab>(tabFromURL);
+  useEffect(()=>{if(tab!=='family')designForFamily(undefined);if(tab!=='deploy')prepare(undefined)},[tab])
   function setTab(next:Tab){location.hash=next;selectTab(next)}
   useEffect(()=>{const sync=()=>selectTab(tabFromURL());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
   useEffect(()=>{document.title=auth?.signedIn?(tabs.find(([id])=>id===tab)?.[1]||'Overview')+' · Gander':'Gander'},[tab,auth?.signedIn])
@@ -154,8 +160,9 @@ export default function App() {
       <div className="warning sandbox">Isolated preview · Plans are saved here only. No TV actions, external checks or scheduled jobs will run.</div>
       {tab==='fleet'&&<div className="quick"><button className="primary" onClick={()=>setTab('deploy')}><Send size={16}/>New deployment</button></div>}
       {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
-      {tab==='deploy'&&<Deploy initial={targets} state={state} selected={selected} runOp={runOp} notify={notify}/>}
-      {tab==='family'&&<FamilySetup state={state} runOp={runOp}/>}
+      {tab==='home'&&<Studio boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
+      {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
+      {tab==='family'&&<FamilySetup state={state} runOp={runOp} design={design}/>}
       {tab==='plans'&&<Plans initial={targets} state={state} selected={selected} notify={notify}/>}
       {toast && <div className="toast">{toast}</div>}
       {tab === 'fleet' && <FleetPage state={state} details={details} selected={selected} setSelected={setSelected} refreshFleet={refreshFleet} runOp={runOp} loadState={loadState} notify={notify} />}
@@ -348,11 +355,12 @@ function loadProvisionPlan(): ProvisionPlan {
   try { return JSON.parse(sessionStorage.getItem(provisionPlanKey) || '{}') as ProvisionPlan; } catch { return {}; }
 }
 
-function FamilySetup({state,runOp}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>}){
+function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>;design?:Design}){
  type Preset={label:string;apps?:string[];home?:boolean;status?:string;at?:number;free?:number}
  const standard=['qlauncher','tiviate','silo','electriceel']
  const available=state.catalog.filter(a=>a.enabled&&[...standard,'tumbletv'].includes(a.id))
- const [apps,pick]=useState(()=>standard.filter(id=>available.some(a=>a.id===id)))
+ const [layout,include]=useState(!!design)
+ const [apps,pick]=useState(()=>(design?['qlauncher',...design.Order]:standard).filter(id=>available.some(a=>a.id===id)))
  const [book,setBook]=useState<{devices:Preset[];profiles:Preset[]}>()
  const [label,nameBox]=useState(''),[preset,namePreset]=useState(''),[feedback,tell]=useState('')
  const reload=()=>api('/api/family/book').then(setBook).catch(()=>tell('Cannot load recipient records. Reopen this page before setup.'))
@@ -381,6 +389,7 @@ function FamilySetup({state,runOp}:{state:AppState;runOp:(path:string,body:any)=
  const checked=[...standardRows,...options].filter(p=>remove.includes(p.package))
  const cleanRow=(p:BloatPkg)=><label className="check" key={p.package}><input disabled={busy} type="checkbox" checked={remove.includes(p.package)} onChange={()=>{select(toggleId(remove,p.package));show(false)}}/><span>{p.label}<small>{p.kind} · {p.package}</small></span></label>
  const activate=home&&apps.includes('qlauncher')
+ const compatible=design&&activate&&apps.length===4&&design.Order.every(id=>apps.includes(id))
  async function inspect(pairOnly:boolean){
   wait(true);note('');setDevice(undefined);select([]);show(false)
   try{
@@ -427,13 +436,15 @@ function FamilySetup({state,runOp}:{state:AppState;runOp:(path:string,body:any)=
  {available.some(a=>a.id==='tiviate')?<p>Tiviate is the family default. Choose “Easier with your phone” in Tiviate to add a playlist from a phone on the same Wi-Fi.</p>:<p className="warning">Tiviate is unavailable. Enable it in Apps or choose another player.</p>}
  {available.map(a=><label className="check" key={a.id}><input type="checkbox" checked={apps.includes(a.id)} onChange={()=>{pick(toggleId(apps,a.id));show(false)}}/><span>{a.name}<small>{a.kind}</small></span></label>)}
  {apps.includes('qlauncher')&&<label className="check"><input type="checkbox" checked={home} onChange={e=>{setHome(e.target.checked);show(false)}}/>Make QLauncher the Home screen</label>}
- <p>Gander keeps a local package backup. No fleet enrollment, scheduled updates, saved configurations or ChanMesh sign-in.</p>
+ <p>Gander keeps a local package backup. No fleet enrollment, scheduled updates, household backups or ChanMesh sign-in.</p>
+ {design&&<label className="check"><input type="checkbox" disabled={!compatible||busy} checked={!!compatible&&layout} onChange={e=>{include(e.target.checked);show(false)}}/>{design.Palette} · New QLauncher installations only. Confirm the generated layout on TV. {!compatible&&'Restore the four blueprint apps and Home to include it.'}</label>}
  {!review?<button className="primary" disabled={!book||!device||device.free<350||!label.trim()||busy||!apps.length} onClick={()=>show(true)}>Review setup</button>:device&&<>
  <div className="warning">Apply to {device.model} at {address}: install {state.catalog.filter(a=>protectedIds.has(a.id)).map(a=>a.name).join(', ')}. {activate?'Activate QLauncher.':'Keep the current launcher.'}
  <p>Remove or disable ({checked.length}): {checked.map(p=>p.label).join(', ')||'None'}.</p>
  {others.length>0&&<p>Left for manual review: {others.map(p=>p.label).join(', ')}.</p>}</div>
  <p>Save “{label.trim()}” to recipient devices only.</p>
- <div className="buttonrow"><button onClick={()=>show(false)}>Back</button><button className="primary" disabled={busy} onClick={async()=>{wait(true);try{await runOp('/api/family/apply',{label:label.trim(),address,fingerprint:device.fingerprint,apps,remove:checked.map(p=>p.package),home:activate})}finally{wait(false);show(false)}}}>Apply to this box</button></div></>}
+ {compatible&&layout&&<p>Open {design?.Palette} layout for on-TV confirmation. No sign-ins included.</p>}
+ <div className="buttonrow"><button onClick={()=>show(false)}>Back</button><button className="primary" disabled={busy} onClick={async()=>{wait(true);try{await runOp('/api/family/apply',{label:label.trim(),address,fingerprint:device.fingerprint,apps,remove:checked.map(p=>p.package),home:activate,design:compatible&&layout?design:undefined})}finally{wait(false);show(false)}}}>Apply to this box</button></div></>}
  </section></div>
  <section className="card"><h2>Before it leaves</h2><ol><li>Finish pending Android updates. Restart and check the Home button, remote and installed apps.</li><li>Inspect again to catch bundles restored during setup. Review remaining apps in Settings.</li><li>Confirm no home accounts or playlists are present. Leave provider sign-in to the recipient.</li><li>Forget the paired computer, revoke debugging authorizations and turn off USB and wireless debugging.</li><li>Forget your home Wi-Fi network last.</li></ol></section>
  </div>
@@ -776,10 +787,10 @@ function SecurityPage({ notify }: { notify: (s: string) => void }) {
 }
 
 type Build={Package:string;Version:number;Digest:string;Token:string};
-function Deploy({state,selected,runOp,notify,initial}:{state:AppState;selected:string;initial:string[];runOp:(p:string,b:any)=>Promise<void>;notify:(s:string)=>void}){
+function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;selected:string;initial:string[];missing?:string[];runOp:(p:string,b:any)=>Promise<void>;notify:(s:string)=>void}){
  const [ids,pick]=useState<string[]>(initial.length?initial:selected?[selected]:[]);
- const [mode,choose]=useState('apk');
- const [apps,selectApps]=useState<string[]>([]);
+ const [mode,choose]=useState(missing?'apps':'apk');
+ const [apps,selectApps]=useState<string[]>(missing||[]);
  const [items,setItems]=useState<ConfigArtifact[]>([]);
  const [index,setIndex]=useState('');
  const [build,setBuild]=useState<Build>();

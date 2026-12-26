@@ -23,6 +23,7 @@ func verifiedTiviate(app CatalogApp, rel ghRelease, asset ghAsset, pkg, hash str
 }
 
 type familyRequest struct {
+	Design               *homeDesign
 	Label                string
 	Address, Fingerprint string
 	Apps, Remove         []string
@@ -211,6 +212,11 @@ func registerFamily(mux *http.ServeMux) {
 			if err != nil {
 				return err
 			}
+			if req.Design != nil {
+				if err := freshLayout(req, a); err != nil {
+					return err
+				}
+			}
 			if hold := localHold(a, "tv.vanilla.live"); hold != "" {
 				return errors.New(hold)
 			}
@@ -264,6 +270,16 @@ func registerFamily(mux *http.ServeMux) {
 			df, _ = a.sh("df", "-k", "/data")
 			if free = freeMiB(df); free < 0 {
 				return warningErr("Check storage before handoff.")
+			}
+			if req.Design != nil {
+				if adbDeviceSerial(a) != info.Serial || localHold(a, "tv.vanilla.live") != "" {
+					return warningErr("Check identity and playback before opening the layout.")
+				}
+				if err := stageLayout(a, *req.Design); err != nil {
+					return warningErr("Apps prepared. Layout not confirmed: " + err.Error())
+				}
+				status = "Confirm layout on TV"
+				log("Review the new layout in QLauncher. Finish import and check Home on the TV.")
 			}
 			if err := recordRecipient(info, req, status, free); err != nil {
 				return err

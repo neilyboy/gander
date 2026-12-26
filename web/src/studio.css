@@ -1,0 +1,19 @@
+.studioGrid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:18px;align-items:start}
+.studio .card{margin:0 0 18px;min-width:0;overflow-wrap:anywhere}
+.studio a{color:var(--accent)}
+.studio input[type=color]{height:34px;padding:3px}
+.studio input[type=range]{padding:0;accent-color:var(--accent)}
+.studio i{width:11px;height:11px;border-radius:50%}
+.studio [aria-pressed=true]{border-color:var(--accent)}
+.tvMock{aspect-ratio:16/9;container-type:inline-size;border-radius:18px;color:#fff;margin-bottom:16px;border:1px solid #ffffff21}
+.tvMock header{display:flex;align-items:center;gap:1cqw;font-size:2.4cqw;padding:5cqw 6cqw;font-weight:600}
+.tvMock header span{flex:1}
+.tvMock header svg{width:3cqw;height:3cqw}
+.tvMock>div{display:flex;margin:7cqw 6cqw 0}
+.tvMock button{flex:1;flex-direction:column;justify-content:center;gap:1.6cqw;border:1px solid #ffffff26;font:550 2.3cqw system-ui;padding:0;transition:transform .2s}
+.tvMock button svg{height:7cqw;width:7cqw}
+.tvMock button[aria-pressed=true]{transform:scale(1.04);outline:2px solid #ffffffbd;outline-offset:2px}
+.tvMock footer{text-align:center;padding-top:5cqw;font-size:2cqw;color:#dce5ed}
+.homeResult{border-top:1px solid var(--line);padding:15px 0}
+.homeResult summary{cursor:pointer;padding:6px 0}
+@media(max-width:1060px){.studioGrid{grid-template-columns:100%}}

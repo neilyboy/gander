@@ -99,6 +99,7 @@ func (b BoxInfo) NameOrFallback() string {
 }
 
 func registerAPI(mux *http.ServeMux) {
+	registerStudio(mux)
 	registerFamily(mux)
 	registerPlanner(mux)
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
