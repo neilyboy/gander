@@ -11,6 +11,7 @@ import (
 )
 
 type storageReview struct {
+	Hold     string   `json:"hold,omitempty"`
 	Free     int64    `json:"free"`
 	Apps     []string `json:"apps"`
 	Writable []string `json:"writable"`
@@ -64,6 +65,25 @@ func storageSnapshot(raw string, disabled, keep map[string]bool, homes []string,
 	return r, nil
 }
 
+func storageReadiness(users, current, power, front string) string {
+	if strings.Count(users, "UserInfo{") != 1 || !strings.Contains(users, "UserInfo{0:") {
+		return "Cleanup needs a single verified Android user. No profiles will be changed."
+	}
+	if current != "0" {
+		return "Switch to the main Android user and compare again."
+	}
+	if power == "" {
+		return "Power state unavailable. Compare again."
+	}
+	if msg := homeObstruction(power, front); msg != "" {
+		return msg
+	}
+	if !strings.Contains(power, "mWakefulness=Awake") {
+		return "TV not awake. Compare again."
+	}
+	return ""
+}
+
 func inspectStorage(a ADB, b BoxRecord) (*storageReview, error) {
 	keep, e := storageKeep(b, nil)
 	if e != nil {
@@ -84,11 +104,20 @@ func inspectStorage(a ADB, b BoxRecord) (*storageReview, error) {
 	if df, e := a.sh("df", "-k", "/data"); e == nil {
 		r.Free = freeMiB(df)
 	}
+	if len(r.Apps) > 0 {
+		users, _ := a.sh("pm", "list", "users")
+		current, _ := a.sh("am", "get-current-user")
+		power, _ := a.sh("dumpsys", "power")
+		r.Hold = storageReadiness(users, current, power, foregroundPackage(a))
+		if r.Hold == "" && r.Free < 0 {
+			r.Hold = "Storage reading unavailable. Compare again."
+		}
+	}
 	return r, nil
 }
 
 func (c storageChoice) matches(r *storageReview) bool {
-	if r == nil || c.Stamp == "" || r.Stamp != c.Stamp || !validReclaim(c.Apps) {
+	if r == nil || r.Hold != "" || c.Stamp == "" || r.Stamp != c.Stamp || !validReclaim(c.Apps) {
 		return false
 	}
 	for _, id := range c.Apps {
@@ -115,6 +144,9 @@ func storageRoom(c storageChoice, log logger) error {
 		return errors.New("identity changed; compare again")
 	}
 	r, e := inspectStorage(a, b)
+	if e == nil && r.Hold != "" {
+		return errors.New(r.Hold)
+	}
 	if e != nil || !c.matches(r) {
 		return errors.New("inventory changed; compare again")
 	}

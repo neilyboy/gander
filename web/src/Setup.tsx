@@ -25,7 +25,7 @@ type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
 const removable:Record<string,string>={"com.google.android.youtube.tv":"Stock YouTube","com.google.android.youtube.tvmusic":"YouTube Music","com.google.android.play.games":"Play Games","com.netflix.ninja":"Netflix","com.netflix.tokenmanager":"Netflix helper","com.instagram.airwave":"Instagram","com.google.android.youtube.tvunplugged":"YouTube TV","com.hulu.livingroomplus":"Hulu","com.haystack.android":"Haystack","com.tubitv":"Tubi","com.amazon.amazonvideo.livingroom":"Prime Video","com.disney.disneyplus":"Disney+"}
 type BoxTemplate={reclaim?:string[];name:string;theme?:Theme;tiles?:string[];extras?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
-type StorageReview={free:number;apps:string[];writable:string[];disabled:string[];stamp:string}
+type StorageReview={free:number;apps:string[];writable:string[];disabled:string[];stamp:string;hold?:string}
 type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[];storage?:StorageReview}
 type AuditRow={address:string;chosen:string[];name:string;report?:Audit;error?:string;layout:string}
 const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
@@ -338,8 +338,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
        <span>{rows[0]?.report?comparison(r,rows[0].report):r.error}</span>
        {r.report&&<><small>{r.layout} · {r.report.cleanup.length?r.report.cleanup.join(', ')+' enabled':'No factory apps to disable'}</small>
        {r.report.storage? <div className="storageReview">
-        <small>{r.report.storage.free>=0?(r.report.storage.free/1024).toFixed(1)+' GiB free · ':''}{r.report.storage.apps.length?r.report.storage.apps.length+' eligible · '+r.report.storage.writable.length+' in writable storage':'No eligible apps left'}</small>
-        {!!r.report.storage.apps.length&&<details>
+        <small>{r.report.storage.free>=0?(r.report.storage.free/1024).toFixed(1)+' GiB free · ':''}{r.report.storage.apps.length?r.report.storage.apps.length+' found · '+r.report.storage.writable.length+' in writable storage':'No eligible apps left'}</small>
+        {r.report.storage.hold&&<><small className="warnline">{r.report.storage.hold}</small><small>{r.report.storage.apps.map(id=>(removable[id]||id)+(r.report!.storage!.disabled.includes(id)?' (disabled)':'')).join(', ')}</small></>}
+        {!r.report.storage.hold&&!!r.report.storage.apps.length&&<details>
          <summary>Review storage{r.chosen.length?' · '+r.chosen.length+' selected':''}</summary>
          <label className="check"><input type="checkbox" disabled={scanning||busy} checked={r.chosen.length===r.report.storage.apps.length} onChange={e=>chooseApps(r,e.target.checked?r.report!.storage!.apps:[])}/>All eligible apps in this room</label>
          {r.report.storage.apps.map(id=><label className="check" key={id}><input type="checkbox" disabled={scanning||busy} checked={r.chosen.includes(id)} onChange={e=>chooseApps(r,e.target.checked?[...r.chosen,id]:r.chosen.filter(p=>p!==id))}/><span>{removable[id]||id}<small>{r.report!.storage!.writable.includes(id)?'Writable app or update':'Factory image stays'}{r.report!.storage!.disabled.includes(id)?' · Disabled':''}</small></span></label>)}

@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+func TestStorageReadiness(t *testing.T) {
+	const user = "UserInfo{0:Test:13}"
+	const awake = "mWakefulness=Awake"
+	if storageReadiness(user, "0", awake, matchLauncher) != "" {
+		t.Fatal("idle TV blocked")
+	}
+	for _, msg := range []string{storageReadiness(user+user, "0", awake, matchLauncher), storageReadiness(user, "10", awake, matchLauncher), storageReadiness(user, "0", "mWakefulness=Dreaming", matchLauncher), storageReadiness(user, "0", awake, "other"), storageReadiness(user, "0", "", matchLauncher)} {
+		if msg == "" {
+			t.Fatal("expected hold")
+		}
+	}
+}
+
 func TestReviewedStorage(t *testing.T) {
 	const raw = "package:/system/framework/base.apk=android\npackage:/data/app/a==/base.apk=" + matchLauncher + "\npackage:/product/app/n.apk=com.netflix.ninja\npackage:/data/app/b==/base.apk=com.tubitv\npackage:/data/app/c/base.apk=com.disney.disneyplus"
 	b := BoxRecord{Serial: "fixture", Address: "192.0.2.5", Name: "Test"}
