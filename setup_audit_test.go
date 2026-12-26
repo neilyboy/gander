@@ -35,3 +35,9 @@ func TestAuditInventory(t *testing.T) {
 		t.Fatal("mixed player and cleanup")
 	}
 }
+func TestHomeRouteMatch(t *testing.T) {
+	const pkg = "example.launcher"
+	if !hasHomeOverride(pkg, "other/.Reader:example.launcher/example.launcher.system.QLAccessibilityService") || !hasHomeOverride(pkg, "example.launcher/.system.QLAccessibilityService") || hasHomeOverride(pkg, "other.example.launcher/.system.QLAccessibilityService") || hasHomeOverride(pkg, "example.launcher/.Reader") {
+		t.Fatal("must match the exact launcher service")
+	}
+}

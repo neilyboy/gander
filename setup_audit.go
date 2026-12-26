@@ -83,6 +83,34 @@ func extraPlan(enabled map[string]int64, system, keep map[string]bool) ([]string
 	return disable, review
 }
 
+func hasHomeOverride(pkg, services string) bool {
+	if pkg == "" {
+		return false
+	}
+	for _, component := range strings.Split(services, ":") {
+		if component == pkg+"/"+pkg+".system.QLAccessibilityService" || component == pkg+"/.system.QLAccessibilityService" {
+			return true
+		}
+	}
+	return false
+}
+
+// Check both supported routing methods without sending a HOME event.
+func managedHomeRoute(a ADB, home, pkg string) bool {
+	if pkg == "" {
+		return false
+	}
+	if home == pkg {
+		return true
+	}
+	active, err := a.sh("settings", "get", "secure", "accessibility_enabled")
+	if err != nil || active != "1" {
+		return false
+	}
+	services, err := a.sh("settings", "get", "secure", "enabled_accessibility_services")
+	return err == nil && hasHomeOverride(pkg, services)
+}
+
 func auditPackages(a ADB, keep map[string]bool) (setupAudit, []string, error) {
 	var report setupAudit
 	raw, err := a.sh("pm", "list", "packages", "-e", "--show-versioncode", "--user", "0")
@@ -99,7 +127,9 @@ func auditPackages(a ADB, keep map[string]bool) (setupAudit, []string, error) {
 	}
 	home := resolvedHomePackage(a)
 	keep[home] = true
-	report.Launcher = home == homeLauncher().PackageName && home != ""
+	launcher := homeLauncher().PackageName
+	_, installed := enabled[launcher]
+	report.Launcher = installed && managedHomeRoute(a, home, launcher)
 	report.Versions = map[string]int64{}
 	for _, id := range []string{"gander-launcher", "tumbletv", "silo", "electriceel"} {
 		app, _ := catalogAppByID(id)
@@ -152,7 +182,7 @@ func cleanupSetup(a ADB, b BoxRecord, ids, reviewed []string, log logger) error 
 		if hold := roomHold(loadState(), current); hold != "" {
 			return errors.New(hold)
 		}
-		if home := resolvedHomePackage(a); home == "" || foregroundPackage(a) != home || home != homeLauncher().PackageName {
+		if pkg := homeLauncher().PackageName; pkg == "" || foregroundPackage(a) != pkg || !managedHomeRoute(a, resolvedHomePackage(a), pkg) {
 			return errors.New("return to the managed home screen before cleanup")
 		}
 		return nil
