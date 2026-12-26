@@ -51,6 +51,15 @@ func reclaimCandidates(ids []string, installed, keep map[string]bool, homes []st
 	return result, nil
 }
 
+func factoryPaths(paths []string) bool {
+	for _, p := range paths {
+		if !strings.HasPrefix(p, "/product/") && !strings.HasPrefix(p, "/system/") && !strings.HasPrefix(p, "/system_ext/") && !strings.HasPrefix(p, "/vendor/") && !strings.HasPrefix(p, "/odm/") {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
 func reclaimStorage(a ADB, b BoxRecord, selected, ids []string, log logger) error {
 	guard := func() error {
 		current, e := householdRecord(a.target)
@@ -145,7 +154,7 @@ func reclaimStorage(a ADB, b BoxRecord, selected, ids []string, log logger) erro
 			return errors.New("cannot determine package location")
 		}
 		writable := strings.HasPrefix(paths[0], "/data/app/")
-		if !system[pkg] && !writable {
+		if !writable && (!system[pkg] || !factoryPaths(paths)) {
 			return errors.New("unexpected application location")
 		}
 		updates[pkg] = system[pkg] && writable
@@ -166,11 +175,11 @@ func reclaimStorage(a ADB, b BoxRecord, selected, ids []string, log logger) erro
 		}
 		label := reclaimable[pkg]
 		if updates[pkg] {
-			if _, e := a.sh("pm", "uninstall-system-updates", pkg); e != nil {
-				return fmt.Errorf("could not roll back %s update", label)
-			}
+			// Some Android builds return nonzero even on success. Require
+			// positive evidence that every split is back on the factory image.
+			_, _ = a.sh("pm", "uninstall-system-updates", pkg)
 			paths, e := packageAPKPaths(a, pkg)
-			if e != nil || len(paths) == 0 || strings.HasPrefix(paths[0], "/data/") {
+			if e != nil || !factoryPaths(paths) {
 				return fmt.Errorf("verify %s update removal", label)
 			}
 			log("Removed writable update: %s", label)

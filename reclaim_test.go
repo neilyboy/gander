@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+func TestRollbackEvidence(t *testing.T) {
+	if !factoryPaths([]string{"/product/app/base.apk", "/product/app/split.apk"}) {
+		t.Fatal("factory image not recognized")
+	}
+	for _, paths := range [][]string{nil, {"/data/app/base.apk"}, {"/product/app/base.apk", "/data/app/split.apk"}, {"/other/app.apk"}} {
+		if factoryPaths(paths) {
+			t.Fatal(paths)
+		}
+	}
+}
+
 func TestRemovalScope(t *testing.T) {
 	for _, bad := range [][]string{nil, {"com.android.vending"}, {"com.tubitv", "com.tubitv"}, {matchLauncher}, {"com.netflix.ninja", "unknown"}} {
 		if validReclaim(bad) {
