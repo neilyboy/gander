@@ -127,6 +127,7 @@ func main() {
 		fmt.Println("Preview: device actions and workers disabled")
 	} else {
 		go runPlanner()
+		go runMonitor()
 	}
 	log.Fatal(http.Serve(ln, guard.protect(handler)))
 }

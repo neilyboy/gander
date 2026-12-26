@@ -250,55 +250,59 @@ func registerAudit(m *http.ServeMux) {
 			writeErr(w, errors.New("Choose a household box"))
 			return
 		}
-		if !bench.TryLock() {
-			writeErr(w, errors.New("Setup busy; check again later"))
-			return
-		}
-		defer bench.Unlock()
-		b, err := householdRecord(req.Address)
+		result, err := inspectHousehold(req.Address, req.Baseline)
 		if err != nil {
 			writeErr(w, err)
-			return
-		}
-		a := ADB{path: findADB(), target: normalizeTarget(b.Address)}
-		if a.path == "" {
-			writeErr(w, errors.New("Platform tools unavailable"))
-			return
-		}
-		if state, _ := a.run(4*time.Second, "get-state"); strings.TrimSpace(state) != "device" {
-			_, _ = ADB{path: a.path}.run(6*time.Second, "connect", a.target)
-		}
-		if adbDeviceSerial(a) != b.Serial {
-			writeErr(w, errors.New("Offline or identity not verified"))
-			return
-		}
-		ids := slices.Clone(b.DesiredApps)
-		var g *goldenSpec
-		if req.Baseline != "" {
-			ledgerMu.Lock()
-			p, e := readLedger()
-			ledgerMu.Unlock()
-			if e != nil || p.Golden == nil || p.Golden.Key != req.Baseline {
-				writeErr(w, errors.New("Baseline changed; reload first"))
-				return
-			}
-			g = p.Golden
-			ids = append(ids, g.Tiles...)
-		}
-		report, _, err := auditPackages(a, keptPackages(ids))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		var result any = report
-		if g != nil {
-			result = verifyBaseline(a, b, *g, report)
-		}
-		current, e := householdRecord(req.Address)
-		if e != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
-			writeErr(w, errors.New("Identity changed"))
 			return
 		}
 		writeJSON(w, result)
 	})
+}
+
+var errAuditBusy = errors.New("Setup busy; check again later")
+
+func inspectHousehold(address, key string) (any, error) {
+	if !bench.TryLock() {
+		return nil, errAuditBusy
+	}
+	defer bench.Unlock()
+	b, err := householdRecord(address)
+	if err != nil {
+		return nil, err
+	}
+	a := ADB{path: findADB(), target: normalizeTarget(b.Address)}
+	if a.path == "" {
+		return nil, errors.New("Platform tools unavailable")
+	}
+	if state, _ := a.run(4*time.Second, "get-state"); strings.TrimSpace(state) != "device" {
+		_, _ = ADB{path: a.path}.run(6*time.Second, "connect", a.target)
+	}
+	if adbDeviceSerial(a) != b.Serial {
+		return nil, errors.New("Offline or identity not verified")
+	}
+	ids := slices.Clone(b.DesiredApps)
+	var g *goldenSpec
+	if key != "" {
+		ledgerMu.Lock()
+		p, e := readLedger()
+		ledgerMu.Unlock()
+		if e != nil || p.Golden == nil || p.Golden.Key != key {
+			return nil, errors.New("Baseline changed; reload first")
+		}
+		g = p.Golden
+		ids = append(ids, g.Tiles...)
+	}
+	report, _, err := auditPackages(a, keptPackages(ids))
+	if err != nil {
+		return nil, err
+	}
+	var result any = report
+	if g != nil {
+		result = verifyBaseline(a, b, *g, report)
+	}
+	current, e := householdRecord(address)
+	if e != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
+		return nil, errors.New("Identity changed")
+	}
+	return result, nil
 }

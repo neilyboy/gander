@@ -127,6 +127,7 @@ func goldenPlan(p *planState, r goldenRequest, s AppState, now time.Time) (fleet
 }
 
 func registerGolden(m *http.ServeMux) {
+	registerMonitor(m)
 	m.HandleFunc("GET /api/baseline", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		ledgerMu.Lock()

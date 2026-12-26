@@ -4,6 +4,10 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+Under **Box setup → Household baseline → Automatic checks**, enable read-only checks to run now and every 12 hours from completion. This is off by default. The controller runs without a browser, skips recipient records, checks identity before and after inventory, and defers to busy setup or rollout tasks. Unreachable or unverified rooms are not repair candidates. No automatic repairs, account checks, wake commands or stream tests. Layout comparisons use saved settings, not the live screen.
+
+Expand the latest timestamp for changes by room. The private data directory holds up to 28 scheduled results in household-checks.json. Pausing keeps history. Replacing the baseline starts a separate comparison window and replaces the old history on the next save. Manual checks do not change the schedule.
+
 Use **Box setup → Household baseline** for a repeatable home layout. This is different from enrolling a new TV or preparing one for someone else.
 
 1. On a paired reference TV, save the scene and app row in Box setup. Return the TV to Home. Capture or refresh the baseline. A refresh only affects future jobs. Keep personal details out of custom tile names.

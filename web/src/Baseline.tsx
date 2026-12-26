@@ -7,6 +7,17 @@ type Props={boxes:Room[];revision?:number;source?:Room;api:(path:string,body?:an
 const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'YouTube','gander-launcher':'QLauncher'}
 type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
 type Result={id:string;report?:Check;error?:string}
+type Run={At:number;Rooms:Record<string,Check|null>}
+type Schedule={Key:string;Enabled:boolean;Next:number;Runs:Run[]}
+const when=(at:number)=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+function changes(v:Check|null,old:Check|null|undefined){
+ if(old===undefined)return ''
+ if(!v)return old?'Check unavailable':''
+ if(!old)return 'Back online'
+ return [...Object.keys(v.Apps).filter(k=>v.Apps[k]!==old.Apps[k]).map(k=>(labels[k]||k)+': '+v.Apps[k]),
+ v.Home!==old.Home?'Home: '+v.Home:'',v.Layout!==old.Layout?'Layout: '+v.Layout:'',
+ v.Extras.join()!==old.Extras.join()?'Factory extras: '+(v.Extras.join(', ')||'None'):''].filter(Boolean).join(' · ')
+}
 function verdict(r:Result){
  const v=r.report
  if(!v)return 'Not checked'
@@ -29,6 +40,33 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [error,fail]=useState('')
  const [sent,queued]=useState(false)
  const [checks,setChecks]=useState<Result[]>([])
+ const [schedule,setSchedule]=useState<Schedule>()
+ const [saving,setSaving]=useState(false)
+ const [historyError,setHistoryError]=useState(false)
+ useEffect(()=>{
+  setSchedule(old=>old?.Key===base?.Key?old:undefined)
+  if(!base)return
+  let alive=true,timer:number
+  async function load(){
+   let delay=60000
+   try{
+    const s:Schedule=await api('/api/monitor')
+    if(!alive)return
+    if(s.Key!==base?.Key)throw Error()
+    setSchedule(s);setHistoryError(false)
+    if(s.Enabled&&s.Next<=Date.now())delay=10000
+   }catch{if(alive)setHistoryError(true)}
+   if(alive)timer=window.setTimeout(load,delay)
+  }
+  if(!saving)load()
+  return ()=>{alive=false;clearTimeout(timer)}
+ },[base?.Key,saving])
+ async function toggle(){
+  if(!schedule||saving)return
+  setSaving(true)
+  try{setSchedule(await api('/api/monitor',{Key:schedule.Key,Enabled:!schedule.Enabled}))}
+  catch(e){notify((e as Error).message)}finally{setSaving(false)}
+ }
  const [scanning,scan]=useState(false)
  const [stamp,setStamp]=useState('')
  const active=useRef(0)
@@ -81,6 +119,22 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
   {base&&<button className="primary" disabled={busy||scanning||!boxes.length} onClick={verify}>{scanning?'Checking '+Math.min(checks.length+1,boxes.length)+' of '+boxes.length:'Verify household'}</button>}
   <button disabled={!source||busy||scanning||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
   {!source&&<small>Select a previously configured box to capture its baseline.</small>}</div>}
+  {base&&!review&&historyError&&<p role="alert">Scheduled history unavailable. Reload to check the baseline.</p>}
+  {base&&!review&&schedule&&<div className="verification">
+   <div className="checkHead"><b>Automatic checks</b><button disabled={saving||busy} onClick={toggle}>{schedule.Enabled?'Pause checks':'Enable checks'}</button></div>
+   <small>{schedule.Enabled?(schedule.Next>Date.now()?'Next check '+when(schedule.Next):'Check due · waiting for results'):'Paused'} · Every 12 hours, read-only. Last 28 runs stored locally.</small>
+   {schedule.Runs.slice(0,1).map((run,i)=>{
+    const entries=Object.entries(run.Rooms)
+    const rows=entries.map(([id,v])=>({id,status:verdict({id,report:v||undefined}),change:changes(v,schedule.Runs[i+1]?.Rooms[id]),v}))
+    const summary=['Exact','Compatible','Review','Not checked'].map(s=>{const n=rows.filter(r=>r.status===s).length;return n?n+' '+s.toLowerCase():''}).filter(Boolean).join(' · ')
+    return <details className="checkRoom" key={run.At}><summary><b>{when(run.At)}</b><span data-state={rows.some(r=>r.status==='Review')?'Review':''}>{summary||'No current TVs'}</span></summary>
+     <dl>{rows.map(({id,status,change,v})=><div key={id}><dt>{name(id)}</dt><dd>{status}
+      {change&&<small>{change}</small>}
+      {status==='Review'&&v&&<small>{[...Object.entries(v.Apps).filter(([,x])=>!['Exact','Same version · split','Available'].includes(x)).map(([k,x])=>(labels[k]||k)+': '+x),v.Home!=='Configured'?v.Home:'',v.Layout!=='Matches'?v.Layout:'',...v.Extras].filter(Boolean).join(' · ')}</small>}
+     </dd></div>)}</dl></details>
+   })}
+   {schedule.Runs.length>1&&<details><summary>Earlier checks ({schedule.Runs.length-1})</summary>{schedule.Runs.slice(1).map(run=><details key={run.At} className="checkRoom"><summary>{when(run.At)}</summary><dl>{Object.entries(run.Rooms).map(([id,v])=><div key={id}><dt>{name(id)}</dt><dd>{verdict({id,report:v||undefined})}</dd></div>)}</dl></details>)}</details>}
+  </div>}
   {base&&!review&&(scanning||checks.length>0)&&<div className="verification">
    <div className="checkHead" aria-live="polite"><b>{scanning?'Checking TVs…':'Checked '+stamp}</b>
     {['Exact','Compatible','Review','Not checked'].map(s=>{const n=checks.filter(r=>verdict(r)===s).length;return n>0&&<span key={s}>{n} {s.toLowerCase()}</span>})}
