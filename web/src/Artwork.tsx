@@ -26,7 +26,7 @@ async function tile(id:string,d:Design,paths:Paths,base:string){
  if(spec.upload?.startsWith('data:image/png;base64,')){
   const im=new Image();im.src=spec.upload;await im.decode();fit(ctx,im,Math.min(480,size*1.75),size)
  }else{
-  const p=paths[spec.name||defaults[id]]||paths[defaults[id]]
+  const p=paths[spec.name||defaults[id]]||paths[defaults[id]]||paths.mdiApps
   ctx.fillStyle=spec.color||d.Accent
   ctx.translate(256-size/2,144-size/2);ctx.scale(size/24,size/24)
   ctx.fill(new Path2D(p))
@@ -55,7 +55,7 @@ export function useArt(d:Design,base:string){
 export function Artwork({id,d,paths,save,url}:{id:string;d:Design;paths:Paths;save:(spec:IconSpec)=>void;url?:string}){
  const [q,query]=useState(''),[count,more]=useState(24),[msg,tell]=useState('')
  const spec=d.Icons?.[id]||{}
- const selected=spec.name||defaults[id]
+ const selected=spec.name||defaults[id]||"mdiApps"
  const names=Object.keys(paths)
  const found=q.trim()?names.filter(n=>clean(n).includes(clean(q))):picks.filter(n=>paths[n])
  async function upload(f?:File){

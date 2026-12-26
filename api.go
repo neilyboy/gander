@@ -13,7 +13,11 @@ import (
 )
 
 func decodeBody(r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 8<<20)).Decode(v)
+	limit := int64(8 << 20)
+	if _, ok := v.(*familyRequest); ok {
+		limit = 14 << 20
+	}
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(v)
 }
 
 func encodeRFC5987(value string) string {
@@ -338,6 +342,14 @@ func registerAPI(mux *http.ServeMux) {
 			app.ID = cleanID(app.Name)
 		}
 		app.ID = cleanID(app.ID)
+		if app.HomeTile && homePackages[app.ID] == "" {
+			check := app
+			check.Enabled = true
+			if tilePackage(app.ID, []CatalogApp{check}) == "" {
+				writeErr(w, errors.New("use a unique non-launcher app ID and a valid Android package for Home"))
+				return
+			}
+		}
 		if app.Repo == "" && app.DirectURL == "" {
 			writeErr(w, errors.New("GitHub repository or direct APK URL required"))
 			return

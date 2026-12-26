@@ -70,17 +70,20 @@ func saveBook(b recipientBook) error {
 	}
 	return os.Rename(f.Name(), bookPath())
 }
-func familyApp(id string) bool {
-	return slices.Contains([]string{"tiviate", "tumbletv", "qlauncher", "silo", "electriceel", "cannoli", "jellyfin"}, id)
-}
 func validSelection(apps []string, home bool) bool {
-	if len(apps) == 0 || len(apps) > 7 || home && !slices.Contains(apps, "qlauncher") {
+	return selectionFrom(apps, home, loadState().Catalog)
+}
+func selectionFrom(apps []string, home bool, catalog []CatalogApp) bool {
+	if len(apps) == 0 || len(apps) > maxTiles+1 || home && !slices.Contains(apps, "qlauncher") {
 		return false
 	}
+	seen := map[string]bool{}
 	for i, id := range apps {
-		if !familyApp(id) || slices.Contains(apps[:i], id) {
+		pkg := tilePackage(id, catalog)
+		if pkg == "" || seen[pkg] || slices.Contains(apps[:i], id) {
 			return false
 		}
+		seen[pkg] = true
 	}
 	return true
 }
@@ -90,7 +93,7 @@ func recordRecipient(info BoxInfo, r familyRequest, status string, free int64) e
 	if _, err := familyIdentity(info, loadStateLocked().Boxes); err != nil {
 		return err
 	}
-	if !validSelection(r.Apps, r.Home) || !labelOK.MatchString(r.Label) {
+	if !selectionFrom(r.Apps, r.Home, loadStateLocked().Catalog) || !labelOK.MatchString(r.Label) {
 		return errors.New("enter a short device label and select apps")
 	}
 	b, err := readBook()

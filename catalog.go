@@ -484,6 +484,9 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 		}
 		pkg := app.PackageName
 		detected := apkPackageName(path)
+		if app.HomeTile && (detected == "" || detected != pkg) {
+			return installed, errors.New("Home tile APK does not match the approved package")
+		}
 		newHash := fileSHA256(path)
 		if id == "cannoli" && (detected != "dev.cannoli.scorza" || rel.Prerelease || !strings.HasPrefix(asset.URL, "https://github.com/CannoliHQ/cannoli/releases/download/") || len(newHash) != 64 || asset.Digest != "sha256:"+newHash) {
 			return installed, errors.New("Cannoli release identity or digest not verified")

@@ -85,7 +85,7 @@ func familyOptions(r familyRequest, info BoxInfo, s AppState) (ProvisionOpts, er
 	if err := checkSweep(classifySweep(info, on, keep), r.Remove); err != nil {
 		return o, err
 	}
-	if !validSelection(r.Apps, r.Home) {
+	if !selectionFrom(r.Apps, r.Home, s.Catalog) {
 		return o, errors.New("select supported recipient apps")
 	}
 	for _, id := range r.Apps {
@@ -281,7 +281,7 @@ func registerFamily(mux *http.ServeMux) {
 				if err := stageLayout(a, *req.Design); err != nil {
 					return warningErr("Apps prepared. Layout not confirmed: " + err.Error())
 				}
-				if req.Design.Player == "tumbletv" {
+				if req.Design.Player == "tumbletv" && slices.Contains(req.Design.Order,"tumbletv") {
 					if err := sendPlayerStyle(a, req.Design.Palette, req.Design.Accent, false); err != nil {
 						log("TumbleTV colors unconfirmed. Use the in-app appearance picker.")
 					} else {

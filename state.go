@@ -31,6 +31,7 @@ type BoxRecord struct {
 }
 
 type CatalogApp struct {
+	HomeTile        bool     `json:"homeTile,omitempty"`
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	Kind            string   `json:"kind"`

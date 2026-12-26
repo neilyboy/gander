@@ -11,6 +11,7 @@ type BoxRecord = {
   android?: string; sdk?: string; serial?: string; abi?: string; family?: string; desiredApps?: string[]; chanmeshUser?: string; addedAt?: number; lastSeen?: number;
 };
 type CatalogApp = {
+  homeTile?:boolean;
   id: string; name: string; kind: string; repo?: string; directUrl?: string; packageName?: string; assetMatch?: string;
   license?: string; homepage?: string; notes?: string; enabled: boolean; defaultInstall?: boolean; dependsOn?: string[]; prerelease?: boolean;
   replaceMismatch?: boolean; configProtocol?: string; configActivity?: string; setupAutomation?: string;
@@ -160,7 +161,7 @@ export default function App() {
       <div className="warning sandbox">Isolated preview · Plans are saved here only. No TV actions, external checks or scheduled jobs will run.</div>
       {tab==='fleet'&&<div className="quick"><button className="primary" onClick={()=>setTab('deploy')}><Send size={16}/>New deployment</button></div>}
       {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
-      {tab==='home'&&<Studio boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
+      {tab==='home'&&<Studio catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
       {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
       {tab==='family'&&<FamilySetup state={state} runOp={runOp} design={design}/>}
       {tab==='plans'&&<Plans initial={targets} state={state} selected={selected} notify={notify}/>}
@@ -358,7 +359,7 @@ function loadProvisionPlan(): ProvisionPlan {
 function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>;design?:Design}){
  type Preset={label:string;apps?:string[];home?:boolean;status?:string;at?:number;free?:number}
  const standard=['qlauncher','tiviate','silo','electriceel']
- const available=state.catalog.filter(a=>a.enabled&&[...standard,'tumbletv','cannoli','jellyfin'].includes(a.id))
+ const available=state.catalog.filter(a=>a.enabled&&((a.homeTile&&a.kind!=="launcher"&&a.packageName)||[...standard,'tumbletv','cannoli','jellyfin'].includes(a.id)))
  const [layout,include]=useState(!!design)
  const [apps,pick]=useState(()=>(design?['qlauncher',...design.Order]:standard).filter(id=>available.some(a=>a.id===id)))
  const [book,setBook]=useState<{devices:Preset[];profiles:Preset[]}>()
@@ -577,6 +578,7 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
         <label>License<input value={editing.license || ''} onChange={e => setEditing({ ...editing, license: e.target.value })} placeholder="GPL-3.0, MIT, Apache-2.0…" /></label>
         <label>Notes<textarea value={editing.notes || ''} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={editing.enabled} onChange={e => setEditing({ ...editing, enabled: e.target.checked })} /> Enabled</label>
+        <label className="check"><input type="checkbox" checked={!!editing.homeTile} disabled={editing.kind==='launcher'||!editing.packageName} onChange={e=>setEditing({...editing,homeTile:e.target.checked})}/> Offer in Home and Friends &amp; Family (requires package name)</label>
         <label className="check"><input type="checkbox" checked={!!editing.prerelease} onChange={e => setEditing({ ...editing, prerelease: e.target.checked })} /> Track newest prerelease</label>
         <label className="check"><input type="checkbox" checked={!!editing.replaceMismatch} onChange={e => setEditing({ ...editing, replaceMismatch: e.target.checked })} /> Allow desired-state repair to replace a same-version install when its APK differs</label>
         <label>Launcher automation<select value={editing.setupAutomation || ''} onChange={e => setEditing({ ...editing, setupAutomation: e.target.value })}><option value="">None</option><option value="qlauncher">QLauncher safe setup/home override</option></select></label>

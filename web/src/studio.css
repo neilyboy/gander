@@ -10,6 +10,13 @@
 .tvMock header span{flex:1}
 .tvMock header svg{width:3cqw;height:3cqw}
 .tvMock>div{display:flex;margin:7cqw 6cqw 0}
+.tvMock>div{position:relative;padding:1.6cqw;margin-top:5.4cqw;overflow-x:auto;scrollbar-width:thin;scroll-behavior:smooth}
+.tvMock>div button{flex:0 0 30%;max-width:30%;scroll-snap-align:center}
+.tvMock>div:not(.tileRail){justify-content:center}
+.tvMock button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tileChoices{display:flex;flex-wrap:wrap;gap:7px;max-height:214px;overflow:auto;margin:10px 0}
+.tileChoices button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+@media(prefers-reduced-motion:reduce){.tvMock>div{scroll-behavior:auto}}
 .tvMock button{flex:1;flex-direction:column;justify-content:center;gap:1.6cqw;border:1px solid #ffffff26;font:550 2.3cqw system-ui;padding:0;transition:transform .2s}
 .tvMock button,.tvMock button[aria-pressed=true]{border:0;min-width:0}
 .tvMock button img{width:100%;aspect-ratio:16/9;outline:1px solid #ffffff24}

@@ -23,6 +23,7 @@ import (
 
 // PNGs are dimension checked, decoded and re-encoded. No paths or source metadata.
 type homeDesign struct {
+	Names             map[string]string `json:",omitempty"`
 	Art               map[string]string `json:",omitempty"`
 	Palette           string
 	Player            string
@@ -37,6 +38,11 @@ var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {
 var accentPattern = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 
 func (d homeDesign) valid() bool {
+	for id, name := range d.Names {
+		if !slices.Contains(d.Order, id) || strings.TrimSpace(name) == "" || len([]rune(name)) > 32 || strings.ContainsAny(name, "\r\n\x00") {
+			return false
+		}
+	}
 	if !validTiles(d.Order, d.Player) {
 		return false
 	}
@@ -53,16 +59,45 @@ func (d homeDesign) valid() bool {
 	_, ok := swatches[d.Palette]
 	return ok && accentPattern.MatchString(d.Accent) && d.Gap >= 1 && d.Gap <= 16 && d.Size >= 5 && d.Size <= 15 && d.Radius >= 0 && d.Radius <= 10
 }
+
+const maxTiles = 16
+
+var tileID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,47}$")
+var tilePkg = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`)
+
+func tilePackage(id string, catalog []CatalogApp) string {
+	if pkg := homePackages[id]; pkg != "" {
+		return pkg
+	}
+	if !tileID.MatchString(id) {
+		return ""
+	}
+	for _, a := range catalog {
+		if a.ID != id {
+			continue
+		}
+		if !a.Enabled || !a.HomeTile || a.Kind == "launcher" || !tilePkg.MatchString(a.PackageName) || len(a.PackageName) > 200 {
+			return ""
+		}
+		for _, p := range homePackages {
+			if p == a.PackageName {
+				return ""
+			}
+		}
+		return a.PackageName
+	}
+	return ""
+}
 func validTiles(ids []string, player string) bool {
-	if player != "tiviate" && player != "tumbletv" || len(ids) < 3 || len(ids) > 5 {
+	if player != "tiviate" && player != "tumbletv" || len(ids) < 1 || len(ids) > maxTiles {
 		return false
 	}
-	for i, id := range ids {
-		if (id != player && id != "silo" && id != "electriceel" && id != "cannoli" && id != "jellyfin") || slices.Contains(ids[:i], id) {
+	for _, id := range ids {
+		if id == "qlauncher" || (id == "tumbletv" || id == "tiviate") && id != player {
 			return false
 		}
 	}
-	return slices.Contains(ids, player) && slices.Contains(ids, "silo") && slices.Contains(ids, "electriceel")
+	return validSelection(ids, false)
 }
 func tilePNG(s string) (image.Image, error) {
 	bad := errors.New("expected a 512 by 288 PNG tile")
@@ -181,10 +216,17 @@ func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
 		apps := map[string]any{}
 		items := []string{}
 		titles := map[string]string{d.Player: "Live TV", "silo": "Movies & TV", "electriceel": "YouTube", "cannoli": "Games", "jellyfin": "Jellyfin"}
+		catalog := loadState().Catalog
 		for _, id := range d.Order {
 			key := keys[id]
-			if !strings.HasPrefix(key, "app:"+homePackages[id]+"/") {
+			pkg := tilePackage(id, catalog)
+			if pkg == "" || !strings.HasPrefix(key, "app:"+pkg+"/") {
 				return nil, errors.New("missing verified launch activity")
+			}
+			if d.Names[id] != "" {
+				titles[id] = d.Names[id]
+			} else if titles[id] == "" {
+				titles[id] = id
 			}
 			items = append(items, key)
 			apps[key] = map[string]string{"title": titles[id], "iconUri": "file://qlauncher-files:/icons/" + id + ".png"}
@@ -225,7 +267,7 @@ func freshLayout(r familyRequest, a ADB) error {
 	}
 	for _, id := range append(slices.Clone(d.Order), "qlauncher") {
 		app, ok := catalogAppByID(id)
-		if !ok || !slices.Contains(r.Apps, id) || app.PackageName != homePackages[id] {
+		if !ok || !app.Enabled || !slices.Contains(r.Apps, id) || app.PackageName != tilePackage(id, loadState().Catalog) {
 			return errors.New("blueprint and package selection differ")
 		}
 	}
@@ -250,7 +292,10 @@ func activityKey(raw, pkg string) string {
 func stageLayout(a ADB, d homeDesign) error {
 	keys := map[string]string{}
 	for _, id := range d.Order {
-		pkg := homePackages[id]
+		pkg := tilePackage(id, loadState().Catalog)
+		if pkg == "" {
+			return errors.New("review tile package")
+		}
 		for _, cat := range []string{"LEANBACK_LAUNCHER", "LAUNCHER"} {
 			raw, e := a.sh("cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category."+cat, "-p", pkg)
 			if e == nil {
@@ -327,7 +372,7 @@ func registerStudio(m *http.ServeMux) {
 			Reset               bool
 			Tiles               *homeDesign
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 14<<20))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&req) != nil {
 			writeErr(w, errors.New("invalid player design"))
@@ -378,7 +423,7 @@ func registerStudio(m *http.ServeMux) {
 	})
 	m.HandleFunc("POST /api/home/theme", func(w http.ResponseWriter, r *http.Request) {
 		var d homeDesign
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&d) != nil || !d.valid() {
 			writeErr(w, errors.New("invalid Home design"))
@@ -438,9 +483,9 @@ func registerStudio(m *http.ServeMux) {
 		versions := map[string]int64{}
 		missing, disabled := []string{}, []string{}
 		for _, id := range ids {
-			pkg := homePackages[id]
+			pkg := tilePackage(id, loadState().Catalog)
 			app, ok := catalogAppByID(id)
-			if !ok || app.PackageName != pkg {
+			if !ok || !app.Enabled || pkg == "" || app.PackageName != pkg {
 				writeErr(w, errors.New("review the catalog package for "+id))
 				return
 			}
