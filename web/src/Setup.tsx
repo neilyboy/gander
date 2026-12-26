@@ -25,8 +25,9 @@ type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
 const removable:Record<string,string>={"com.google.android.youtube.tv":"Stock YouTube","com.google.android.youtube.tvmusic":"YouTube Music","com.google.android.play.games":"Play Games","com.netflix.ninja":"Netflix","com.netflix.tokenmanager":"Netflix helper","com.instagram.airwave":"Instagram","com.google.android.youtube.tvunplugged":"YouTube TV","com.hulu.livingroomplus":"Hulu","com.haystack.android":"Haystack","com.tubitv":"Tubi","com.amazon.amazonvideo.livingroom":"Prime Video","com.disney.disneyplus":"Disney+"}
 type BoxTemplate={reclaim?:string[];name:string;theme?:Theme;tiles?:string[];extras?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
-type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[]}
-type AuditRow={name:string;report?:Audit;error?:string;layout:string}
+type StorageReview={free:number;apps:string[];writable:string[];disabled:string[];stamp:string}
+type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[];storage?:StorageReview}
+type AuditRow={address:string;chosen:string[];name:string;report?:Audit;error?:string;layout:string}
 const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
 function comparison(row:AuditRow,base:Audit){
  const a=row.report
@@ -148,13 +149,24 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   finally{setBusy(false)}
  }
  const reference=state.boxes.find(b=>(b.address||b.id)===target)
+ const chosenRooms=rows.filter(r=>r.chosen.length&&r.report?.storage)
+ function chooseApps(row:AuditRow,chosen:string[]){
+  setRows(old=>old.map(r=>r.address===row.address?{...r,chosen}:r))
+ }
+ async function cleanRooms(){
+  const summary=chosenRooms.map(r=>r.name+': '+r.chosen.map(id=>removable[id]||id).join(', ')).join('\n')
+  if(!chosenRooms.length||!confirm('Remove these apps and erase their local data? This uses saved room settings, not draft changes. No account setup or reboot.\n\n'+summary))return
+  const rooms=chosenRooms.map(r=>({address:r.address,apps:r.chosen,stamp:r.report!.storage!.stamp}))
+  setBusy(true)
+  try{await runOp('/api/setup/storage',{rooms});setRows([])}finally{setBusy(false)}
+ }
  async function compareFleet(){
   if(!reference)return
   setRows([]);setScanning(true)
   try{
    for(const b of [reference,...state.boxes.filter(x=>x.id!==reference.id)]){
     const address=b.address||b.id
-    const row:AuditRow={name:b.name||b.id,layout:layoutCheck(opts?.saved?.[address]||opts?.saved?.[address+':5555'],saved)}
+    const row:AuditRow={address,chosen:[],name:b.name||b.id,layout:layoutCheck(opts?.saved?.[address]||opts?.saved?.[address+':5555'],saved)}
     try{row.report=await api('/api/setup/audit',{address})}
     catch(e){row.error=(e as Error).message}
     setRows(old=>[...old,row])
@@ -324,10 +336,22 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <div aria-live="polite">{rows.map((r,i)=><div className="auditItem" key={i}>
        <b>{r.name}{i===0?' · Reference':''}</b>
        <span>{rows[0]?.report?comparison(r,rows[0].report):r.error}</span>
-       {r.report&&<><small>{r.layout} · {r.report.cleanup.length?r.report.cleanup.join(', ')+' enabled':'No factory changes needed'}</small>
-       {!!r.report.review.length&&<small>Review only: {r.report.review.join(', ')}</small>}
+       {r.report&&<><small>{r.layout} · {r.report.cleanup.length?r.report.cleanup.join(', ')+' enabled':'No factory apps to disable'}</small>
+       {r.report.storage? <div className="storageReview">
+        <small>{r.report.storage.free>=0?(r.report.storage.free/1024).toFixed(1)+' GiB free · ':''}{r.report.storage.apps.length?r.report.storage.apps.length+' eligible · '+r.report.storage.writable.length+' in writable storage':'No eligible apps left'}</small>
+        {!!r.report.storage.apps.length&&<details>
+         <summary>Review storage{r.chosen.length?' · '+r.chosen.length+' selected':''}</summary>
+         <label className="check"><input type="checkbox" disabled={scanning||busy} checked={r.chosen.length===r.report.storage.apps.length} onChange={e=>chooseApps(r,e.target.checked?r.report!.storage!.apps:[])}/>All eligible apps in this room</label>
+         {r.report.storage.apps.map(id=><label className="check" key={id}><input type="checkbox" disabled={scanning||busy} checked={r.chosen.includes(id)} onChange={e=>chooseApps(r,e.target.checked?[...r.chosen,id]:r.chosen.filter(p=>p!==id))}/><span>{removable[id]||id}<small>{r.report!.storage!.writable.includes(id)?'Writable app or update':'Factory image stays'}{r.report!.storage!.disabled.includes(id)?' · Disabled':''}</small></span></label>)}
+        </details>}
+       </div>:<small>Storage inventory unavailable</small>}
+       {!!r.report.review.length&&<small>Third-party apps for review: {r.report.review.join(', ')}</small>}
        <details><summary>Version codes</summary>{Object.entries(baselineApps).map(([id,label])=><small key={id}>{label}: {r.report!.versions[id]??'Not enabled'}</small>)}</details></>}
       </div>)}</div>
+      {!!chosenRooms.length&&<div className="storageReview">
+       <p>Removal erases app data. Saved apps are protected. Leave each TV idle on QLauncher. Offline or changed rooms need a new comparison.</p>
+       <button type="button" disabled={busy||scanning} onClick={cleanRooms}>Review removal on {chosenRooms.length} {chosenRooms.length===1?'TV':'TVs'}</button>
+      </div>}
      </div>}
      <h3>Deployment profiles</h3>
      <p className="muted">Pick a box, then load a profile to review and adjust it. Accounts, Silo addresses and VPN peers stay with each box.</p>

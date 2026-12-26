@@ -21,6 +21,7 @@ var factoryExtras = map[string]string{
 }
 
 type setupAudit struct {
+	Storage  *storageReview   `json:"storage,omitempty"`
 	Versions map[string]int64 `json:"versions"`
 	Launcher bool             `json:"launcher"`
 	Cleanup  []string         `json:"cleanup"`
@@ -243,6 +244,7 @@ func cleanupWithPolicy(a ADB, b BoxRecord, ids, reviewed []string, log logger, m
 }
 
 func registerAudit(m *http.ServeMux) {
+	registerStorageBatch(m)
 	m.HandleFunc("POST /api/setup/audit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var req struct{ Address, Baseline string }
@@ -319,6 +321,10 @@ func inspectWithApp(address, key, serial, id, digest string) (any, error) {
 		return nil, err
 	}
 	var result any = report
+	if g == nil {
+		report.Storage, _ = inspectStorage(a, b)
+		result = report
+	}
 	if g != nil {
 		result = verifyBaseline(a, b, *g, report)
 	}

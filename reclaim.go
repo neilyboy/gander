@@ -87,11 +87,19 @@ func reclaimStorage(a ADB, b BoxRecord, selected, ids []string, log logger) erro
 	if hold := roomHold(loadState(), b); hold != "" {
 		return errors.New(hold)
 	}
+	keep, err := storageKeep(b, selected)
+	if err != nil {
+		return err
+	}
+	return removeStorageApps(a, b, ids, keep, guard, log)
+}
+
+func storageKeep(b BoxRecord, selected []string) (map[string]bool, error) {
 	setupMu.Lock()
 	all, err := loadSetups()
 	setupMu.Unlock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	saved := all[setupKey(b.Serial)]
 	keepIDs := append(slices.Clone(selected), b.DesiredApps...)
@@ -109,6 +117,10 @@ func reclaimStorage(a ADB, b BoxRecord, selected, ids []string, log logger) erro
 			}
 		}
 	}
+	return keep, nil
+}
+
+func removeStorageApps(a ADB, b BoxRecord, ids []string, keep map[string]bool, guard func() error, log logger) error {
 	installed, e := packages(a, "")
 	if e != nil {
 		return errors.New("cannot read installed packages")

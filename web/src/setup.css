@@ -91,6 +91,9 @@
 .auditItem{display:grid;gap:5px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 .auditItem summary{cursor:pointer;color:var(--muted);font-size:13px}
 .auditItem small{display:block}
+.storageReview{padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-block:5px}
+.storageReview summary{padding:8px 0 2px;color:inherit;font-weight:600}
+.storageReview .check{margin:9px 0;align-items:flex-start}
 .baselineInfo{display:flex;flex-wrap:wrap;align-items:center;padding:12px;background:var(--panel2);border-radius:12px;gap:14px;margin-bottom:14px}
 .baselineInfo img{width:100px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;filter:grayscale(.8)}
 .baselineInfo small{display:block;margin-top:5px}
