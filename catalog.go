@@ -146,6 +146,9 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 }
 
 func latestReleaseForApp(app CatalogApp) (ghRelease, error) {
+	if pin, ok := suitePin(app); ok {
+		return ghRelease{Tag: pin.tag, Prerelease: true, Assets: []ghAsset{{Name: pin.file, URL: pin.url(), Digest: "sha256:" + pin.sha}}}, nil
+	}
 	if app.DirectURL != "" {
 		return ghRelease{Tag: "direct", Assets: []ghAsset{{Name: filepath.Base(strings.Split(app.DirectURL, "?")[0]), URL: app.DirectURL}}}, nil
 	}
@@ -228,6 +231,13 @@ func catalogStatuses() []CatalogStatus {
 }
 
 func downloadFile(url, dir string) (string, error) {
+	if os.Getenv("GANDER_SUITE") == "1" {
+		for _, p := range suitePackages {
+			if p.url() == url {
+				return p.checked()
+			}
+		}
+	}
 	downloadFileMu.Lock()
 	defer downloadFileMu.Unlock()
 

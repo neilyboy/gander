@@ -29,6 +29,8 @@ func main() {
 	port := flag.Int("port", 8780, "port to listen on")
 	flag.StringVar(&dataDir, "data", os.Getenv("GANDER_DATA"), "folder for state, adb, downloads, backups, and config artifacts")
 	resetPassword := flag.Bool("reset-password", false, "forget the console password")
+	initSuite := flag.Bool("init-suite", false, "initialize an empty controller from JSON on stdin, then exit")
+	verifySuite := flag.Bool("verify-suite", false, "check suite integrations without opening any streams")
 	checkMesh := flag.Bool("check-playback", false, "read-only ChanMesh connectivity and mapping check")
 	monitorOnce := flag.Bool("monitor-once", false, "offline only: run one due household inventory check and exit")
 	importPlayer := flag.String("import-player", "", "offline only: register an existing TumbleTV library APK by its SHA-256 digest")
@@ -44,6 +46,16 @@ func main() {
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		log.Fatal(err)
+	}
+	if *initSuite || *verifySuite {
+		if *initSuite {
+			if err := initHomeTV(os.Stdin); err != nil {
+				log.Fatal(err)
+			}
+		} else if err := verifyHomeTV(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *monitorOnce {
 		if _, err := currentMonitor(); err != nil {
