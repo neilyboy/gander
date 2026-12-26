@@ -5,21 +5,26 @@ umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 ROOT=/opt/home-tv
-GANDER=318e7e96626d5bb612ce5c1b474b100cf2a02907
+GANDER=203709a0318dfc4b41b5c1b9e66efbc4cfee0c08
 MESH=773a94d2a4905dca0423f87811509f31cb381249
 die(){ echo "Home TV: $*" >&2; exit 1; }
-usage(){ echo 'sudo bash home-tv.sh [install|check|backup|stop|start|plan] [--lan PRIVATE_IPV4] [--endpoint VPN_DNS_OR_IPV4]'; }
-action=install; lan=; endpoint=
+usage(){ echo 'sudo bash home-tv.sh [install|check|backup|stop|start|plan|restore] [--lan PRIVATE_IPV4] [--endpoint VPN_DNS_OR_IPV4] [--archive TRUSTED_FILE]'; }
+action=install; lan=; endpoint=; archive=
 if (($#)) && [[ $1 != --* ]]; then action=$1; shift; fi
 while (($#)); do
  case "$1" in
  --lan) lan=$2; shift 2;;
  --endpoint) endpoint=$2; shift 2;;
+ --archive) archive=$(realpath -e "$2"); shift 2;;
  --help) usage; exit 0;;
  *) usage; exit 2;;
  esac
 done
-case $action in install|check|backup|stop|start|plan) ;; *) usage; exit 2;; esac
+case $action in install|check|backup|stop|start|plan|restore) ;; *) usage; exit 2;; esac
+if [[ $action == restore ]]; then
+ [[ -n $archive && -f $archive && -f $archive.sha256 && -z $endpoint ]] || die 'restore requires a trusted backup and its .sha256 sidecar, no endpoint change'
+ [[ $(sha256sum <"$archive" | cut -d' ' -f1) == "$(cat "$archive.sha256")" ]] || die 'backup checksum mismatch'
+elif [[ -n $archive ]]; then die '--archive is only allowed for restore'; fi
 if [[ $action == plan ]]; then
  echo "Ubuntu 24.04 amd64; persistent root: $ROOT; Docker Compose project home-tv"
  echo "Gander $GANDER; ChanMesh $MESH; wg-easy 14; QLauncher gander.2; TumbleTV rc.5"
@@ -37,8 +42,8 @@ check(){
   if curl -fsS --noproxy '*' --max-time 3 "http://$lan:9393/healthz" 2>/dev/null | grep -q '"ok"' &&
      curl -fsS --noproxy '*' --max-time 3 "http://$lan:8780/api/auth" 2>/dev/null | grep -q '"hasPassword":true' &&
      curl -fsS --noproxy '*' --max-time 3 http://127.0.0.1:51821/api/session >/dev/null 2>&1; then
-   dc exec -T wg-easy wg show wg0 public-key >/dev/null || return 1
-   dc exec -T gander gander -verify-suite || return 1
+   dc exec -T wg-easy wg show wg0 public-key </dev/null >/dev/null || return 1
+   dc exec -T gander gander -verify-suite </dev/null || return 1
    echo "Verified Gander http://$lan:8780 and ChanMesh http://$lan:9393, VPN manager, wg0 and both signed APKs."
    return 0
   fi
@@ -48,6 +53,7 @@ check(){
  die 'not ready; inspect local service status, do not publish logs'
 }
 if [[ -e $ROOT || -L $ROOT ]]; then
+ [[ $action != restore ]] || die 'restore only on an empty replacement machine'
  [[ ! -L $ROOT && -f $ROOT/ready && -f $ROOT/compose.json ]] || die 'unrecognized or incomplete installation; preserve it and inspect before retrying'
  [[ -z $lan || $lan == "$(cat "$ROOT/lan")" ]] || die 'existing LAN setting differs'
  [[ -z $endpoint || $endpoint == "$(cat "$ROOT/endpoint")" ]] || die 'existing endpoint differs'
@@ -67,13 +73,14 @@ if [[ -e $ROOT || -L $ROOT ]]; then
   mv "$dest.partial" "$dest"
   dc start
   trap - EXIT
+  sha256sum <"$dest" | cut -d' ' -f1 >"$dest.sha256"
   echo "Private unencrypted backup: $dest"
   ;;
  start|install) dc up -d --no-build --pull never;;
  esac
  check; exit
 fi
-[[ $action == install ]] || die 'no installation found'
+[[ $action == install || $action == restore ]] || die 'no installation found'
 export DEBIAN_FRONTEND=noninteractive
 echo '1/5 Preparing Ubuntu and Docker'
 apt-get update -qq
@@ -109,18 +116,49 @@ PY
 work=$(mktemp -d /opt/.home-tv.XXXXXXXX)
 trap 'echo "Incomplete staging folder: $work. Keep private." >&2' ERR
 cd "$work"
+if [[ $action == restore ]]; then
+ echo 'Restoring a trusted Home TV archive on a replacement host'
+ python3 - "$archive" "$lan" "$GANDER" "$MESH" <<'PY'
+import tarfile,sys,pathlib,json
+archive,lan,g,c=sys.argv[1:]
+def safe(member,path):
+ name=pathlib.PurePosixPath(member.name)
+ if name.is_absolute() or '..' in name.parts or name.parts[:1]!=('home-tv',) or not (member.isfile() or member.isdir()):
+  raise ValueError('unexpected backup entry')
+ return member.replace(mode=member.mode & 0o777,uname=None,gname=None)
+with tarfile.open(archive,'r:gz') as data:data.extractall(filter=safe,numeric_owner=True)
+base=pathlib.Path('home-tv')
+if (base/'lan').read_text().strip()!=lan:sys.exit('assign the original reserved LAN address before restore')
+svc=json.loads((base/'compose.json').read_text())['services']
+if svc['gander']['image']!='home-tv-gander:'+g or svc['chanmesh']['image']!='home-tv-chanmesh:'+c:sys.exit('use the matching installer version')
+for f in ['ready','controller/auth.json','controller/state.json','controller/secret.key','access.json']:
+ if not (base/f).is_file():sys.exit('backup is incomplete')
+PY
+ cd home-tv
+ docker build -q -t "home-tv-gander:$GANDER" gander
+ docker build -q -t "home-tv-chanmesh:$MESH" chanmesh
+ docker compose -p home-tv -f compose.json pull wg-easy
+ mv -T "$work/home-tv" "$ROOT"
+ cd "$ROOT"
+ trap - ERR
+ dc up -d --no-build --pull never
+ check
+ exit
+fi
 echo '2/5 Building pinned server revisions'
 for app in gander chanmesh; do
  rev=$GANDER; if [[ $app == chanmesh ]]; then rev=$MESH; fi
  git init -q "$app"
  git -C "$app" fetch -q --depth 1 "https://github.com/neilyboy/$app.git" "$rev"
- git -C "$app" checkout -q --detach FETCH_HEAD
+ (umask 022; git -C "$app" checkout -q --detach FETCH_HEAD)
+ if [[ $app == gander ]]; then chmod -R a+rX "$app/themes/slate"; fi
  [[ $(git -C "$app" rev-parse HEAD) == "$rev" ]] || die 'source revision mismatch'
  docker build -q -t "home-tv-$app:$rev" "$app"
 done
 docker pull -q ghcr.io/wg-easy/wg-easy:14
 wgimage=$(docker image inspect ghcr.io/wg-easy/wg-easy:14 --format '{{index .RepoDigests 0}}')
 [[ $wgimage == ghcr.io/wg-easy/wg-easy@sha256:* ]] || die 'missing image digest'
+echo "VPN image: $wgimage"
 echo '3/5 Verifying public player, launcher and Slate wallpaper'
 install -d -m755 suite
 asset(){
