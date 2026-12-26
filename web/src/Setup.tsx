@@ -95,6 +95,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [live,setLive]=useState(true)
  const [user,setUser]=useState('')
  const [preview,setPreview]=useState(false)
+ const [pin,setPin]=useState('')
+ const [pinReport,reportPins]=useState<{key:string;lines:string[]}>()
+ const [checkingPins,checkBusy]=useState(false)
  const [silo,setSilo]=useState(false)
  const [siloUrl,setSiloUrl]=useState('')
  const [reboot,setReboot]=useState(true)
@@ -125,6 +128,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
+  setPin('')
   setCleanup(false);setRows([])
   setDraft('');setApplied('');setSharedOK(false)
   setFocus(0);setLook(true);setReboot(true)
@@ -144,6 +148,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  function useProfile(p:BoxTemplate){
   if(!target||!opts)return
   setApplied(p.name);setDraft(p.name);setFocus(0);setSharedOK(false)
+  setPin('')
   setCleanup(!!p.cleanup)
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
@@ -182,8 +187,17 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   try{const r=await api('/api/setup/apps',{address:target});setFound((r.apps||[]).map((a:{id:string;name:string;off?:boolean})=>({id:a.id,name:a.name,label:a.off?`${a.name} (switched off, turns back on)`:a.name})));notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
   catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
+ const pinQuery={address:target,baseline:pin,home:look,player:live||(look&&tiles.some(t=>t.id==='tumbletv'))}
+ const pinKey=JSON.stringify(pinQuery)
+ useEffect(()=>reportPins(undefined),[pinKey])
+ async function checkBuilds(){
+  checkBusy(true);reportPins(undefined)
+  try{reportPins({key:pinKey,lines:await api('/api/setup/check-builds',pinQuery)})}
+  catch(e){reportPins({key:pinKey,lines:[(e as Error).message]})}finally{checkBusy(false)}
+ }
  const problems:string[]=[]
  if(!target)problems.push('Pick a box.')
+ if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
  if(cleanup&&!reference)problems.push('Save and verify this TV before factory cleanup.')
  if(applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
@@ -197,6 +211,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   const names:Record<string,string>={}
   tiles.forEach(t=>{if(t.name.trim()&&t.name.trim()!==nameOf(t.id))names[t.id]=t.name.trim()})
   const body:any={address:target,reboot:!onlySilo&&reboot}
+  if(!onlySilo&&pin)body.baseline=pin
   if(!onlySilo&&cleanup)body.cleanup=true
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
   if(!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
@@ -244,7 +259,12 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      </div>
      <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
-    <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify}/>
+    <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
+    {pin&&<section className="card"><h2>Household build check</h2>
+     <p>Compare saved files with the selected TV without installing or opening apps. Deploy checks again.</p>
+     <button type="button" disabled={busy||checkingPins||!target||(!look&&!live)} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
+     <div role="status">{pinReport?.key===pinKey&&pinReport.lines.map(line=><p key={line}>{line}</p>)}</div>
+    </section>}
     <section className="card">
      <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
      {look&&<>
@@ -291,7 +311,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       {opts&&!opts.chanmeshReady&&<p className="warnline">ChanMesh sign-in is off. <button type="button" className="link" onClick={()=>openTab('integrations')}>Set it up under Integrations</button></p>}
       <label>Login for this box<input value={user} onChange={e=>setUser(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,'-'))} placeholder="blank uses the shared household login"/><small>A login of its own lets you limit or switch off just this box in ChanMesh.</small></label>
       {applied&&!user.trim()&&<label className="check"><input type="checkbox" checked={sharedOK} onChange={e=>setSharedOK(e.target.checked)}/>Use the household login on this box</label>}
-      <label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Includes scene art, matching navigation and clock placement. Older versions may only match colours.</small></span></label>
+      {pin?<small>Household TumbleTV build selected. Preview updates are off.</small>:<label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Includes scene art, matching navigation and clock placement. Older versions may only match colours.</small></span></label>}
       {look&&saved&&<><button type="button" disabled={busy||!target} onClick={()=>runOp('/api/setup/deploy',{address:target,playerOnly:{theme,preview}})}>{preview?'Update preview & match scene':'Match player scene only'}</button>
       <small>Existing TumbleTV installs only. Leaves sign-in, launcher, VPN and Silo untouched. No restart.</small></>}
      </>}

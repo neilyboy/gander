@@ -1,0 +1,151 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+func setupPins(p planState, r setupRequest) ([]stagedBuild, error) {
+	g := p.Golden
+	if g == nil || r.Baseline == "" || r.Baseline != g.Key || activePilot(p) != nil {
+		return nil, errors.New("refresh the household baseline after any active pilot finishes")
+	}
+	var builds []stagedBuild
+	if r.Theme != nil {
+		if !digestPattern.MatchString(g.Launcher) || g.Bundle["gander-launcher"] != g.Launcher {
+			return nil, errors.New("check household launcher pins")
+		}
+		builds = append(builds, stagedBuild{Package: matchLauncher, Digest: g.Launcher, path: bundlePath(g.Launcher)})
+	}
+	if r.ChanMesh != nil || slices.Contains(r.Tiles, "tumbletv") {
+		if !digestPattern.MatchString(g.Digest) || g.Version <= 0 {
+			return nil, errors.New("check household player pin")
+		}
+		builds = append(builds, stagedBuild{Package: "tv.vanilla.live", Digest: g.Digest, Version: g.Version, path: libraryPath(g.Digest)})
+	}
+	if len(builds) == 0 {
+		return nil, errors.New("select Home or Live TV for household builds")
+	}
+	return builds, nil
+}
+
+func registerPinCheck(m *http.ServeMux) {
+	m.HandleFunc("POST /api/setup/check-builds", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var q struct {
+			Address, Baseline string
+			Home, Player      bool
+		}
+		if decodeBody(req, &q) != nil || q.Baseline == "" || (!q.Home && !q.Player) {
+			writeErr(w, errors.New("select a saved build"))
+			return
+		}
+		if !bench.TryLock() {
+			writeErr(w, errAuditBusy)
+			return
+		}
+		defer bench.Unlock()
+		box, e := householdRecord(q.Address)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		a, e := connect(box.Address, func(string) {})
+		if e != nil {
+			writeErr(w, errors.New("TV unavailable"))
+			return
+		}
+		r := setupRequest{Address: box.Address, Baseline: q.Baseline}
+		if q.Home {
+			r.Theme = &slateTheme{}
+		}
+		if q.Player {
+			r.ChanMesh = &setupLiveTV{}
+		}
+		var report []string
+		e = applySetupPins(a, r, box.Serial, true, func(s string, args ...any) { report = append(report, strings.TrimSpace(fmt.Sprintf(s, args...))) })
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		writeJSON(w, report)
+	})
+}
+
+func applySetupPins(a ADB, r setupRequest, serial string, preview bool, log logger) error {
+	same := func() bool {
+		box, e := householdRecord(r.Address)
+		return e == nil && serial != "" && box.Serial == serial && adbDeviceSerial(a) == serial
+	}
+	if !same() {
+		return errors.New("verify household TV identity before using saved builds")
+	}
+	ledgerMu.Lock()
+	p, err := readLedger()
+	ledgerMu.Unlock()
+	if err != nil {
+		return errors.New("cannot read household builds")
+	}
+	builds, err := setupPins(p, r)
+	if err != nil {
+		return err
+	}
+	// Check both files and existing apps before installing either. A split
+	// package, an unknown inventory or a different APK must never be replaced.
+	inventory, err := a.sh("pm", "list", "packages", "-u", "--user", "0")
+	if err != nil || !packageListHas(inventory, "android") {
+		return errors.New("could not verify installed apps")
+	}
+	var missing []stagedBuild
+	for _, want := range builds {
+		b, e := inspectBuild(want.path)
+		if e != nil || b.Digest != want.Digest || b.Package != want.Package || (want.Version != 0 && want.Version != b.Version) || verifiedSigner(want.path) == "" {
+			return fmt.Errorf("check saved APK and signature for %s", want.Package)
+		}
+		if packageListHas(inventory, b.Package) {
+			if _, hash := apkOnTV(a, b.Package); hash != b.Digest || installedVersionCode(a, b.Package) != b.Version {
+				return fmt.Errorf("existing %s differs; use Fleet review instead", b.Package)
+			}
+			log("%s build %d: matches", pinName(b.Package), b.Version)
+		} else {
+			missing = append(missing, b)
+		}
+	}
+	if !same() {
+		return errors.New("TV identity changed")
+	}
+	if preview {
+		for _, b := range missing {
+			log("%s build %d: would install", pinName(b.Package), b.Version)
+		}
+		if r.Theme != nil && !stockFallback(a) {
+			log("Stock Home fallback unavailable. Review before a launcher update.")
+		}
+		return nil
+	}
+	for _, b := range missing {
+		if fileSHA256(b.path) != b.Digest || !same() {
+			return errors.New("household build or TV changed")
+		}
+		out, e := a.run(3*time.Minute, "install", "-R", b.path)
+		if e != nil || !strings.Contains(out, "Success") || !same() {
+			return fmt.Errorf("cannot confirm fresh install of %s", b.Package)
+		}
+		if _, hash := apkOnTV(a, b.Package); hash != b.Digest || installedVersionCode(a, b.Package) != b.Version {
+			return fmt.Errorf("verify household install of %s", b.Package)
+		}
+		log("  + Verified household %s build %d", b.Package, b.Version)
+	}
+	return nil
+}
+
+func pinName(pkg string) string {
+	if pkg == matchLauncher {
+		return "QLauncher"
+	}
+	return "TumbleTV"
+}

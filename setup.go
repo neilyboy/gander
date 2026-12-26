@@ -19,6 +19,7 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
+	Baseline   string            `json:"baseline,omitempty"`
 	Reviewed   []string          `json:"reviewed,omitempty"`
 	Cleanup    bool              `json:"cleanup,omitempty"`
 	PlayerOnly *sceneUpdate      `json:"playerOnly,omitempty"`
@@ -103,6 +104,9 @@ func updateSetup(serial string, fn func(*savedSetup)) error {
 }
 
 func (r setupRequest) check() error {
+	if r.Baseline != "" && (r.PlayerOnly != nil || (r.Theme == nil && r.ChanMesh == nil) || (r.ChanMesh != nil && r.ChanMesh.Preview)) {
+		return errors.New("use household builds with Home or Live TV, without preview updates")
+	}
 	if r.Cleanup && r.PlayerOnly != nil {
 		return errors.New("keep player updates separate from cleanup")
 	}
@@ -332,10 +336,20 @@ func runSetup(r setupRequest, log logger) error {
 	if hold := audioHold(a.sh("dumpsys", "audio")); hold != "" {
 		return errors.New(hold + "; setup was not started")
 	}
+	if r.Baseline != "" {
+		if known, ok := boxByID(info.Target); ok && normalizedSerial(known.Serial) != normalizedSerial(info.Serial) {
+			return errors.New("saved TV identity changed; verify it before deployment")
+		}
+	}
 	if err := rememberInspectedBox(info); err != nil {
 		return err
 	}
 	box, _ := boxByID(info.Target)
+	if r.Baseline != "" {
+		if err := applySetupPins(a, r, normalizedSerial(info.Serial), false, log); err != nil {
+			return err
+		}
+	}
 	name := box.Name
 	if name == "" {
 		name = info.NameOrFallback()
@@ -362,6 +376,9 @@ func runSetup(r setupRequest, log logger) error {
 	want := []string{}
 	need := func(ids ...string) {
 		for _, id := range ids {
+			if r.Baseline != "" && (id == "gander-launcher" || id == "qlauncher" || id == "tumbletv") {
+				continue
+			}
 			if !oneOf(id, want...) {
 				want = append(want, id)
 			}
@@ -399,7 +416,7 @@ func runSetup(r setupRequest, log logger) error {
 
 	if r.ChanMesh != nil {
 		log("==> Live TV")
-		if err := setupLivePlayer(a, info, *r.ChanMesh, log); err != nil {
+		if err := setupLivePlayer(a, info, *r.ChanMesh, r.Baseline != "", log); err != nil {
 			fail("live TV", err)
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
@@ -580,7 +597,7 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 	return nil
 }
 
-func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, log logger) error {
+func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, pinned bool, log logger) error {
 	app, ok := catalogAppByID("tumbletv")
 	if !ok || !app.Enabled || app.PackageName == "" {
 		return errors.New("TumbleTV is not in the app catalog")
@@ -588,8 +605,10 @@ func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, log logger) error {
 	if v.Preview {
 		app.Prerelease = true
 	}
-	if err := installBuild(a, app, log); err != nil {
-		return err
+	if !pinned {
+		if err := installBuild(a, app, log); err != nil {
+			return err
+		}
 	}
 	user := cleanID(v.User)
 	if err := mutateState(func(s *AppState) error {
@@ -750,6 +769,7 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	registerPinCheck(m)
 	registerAudit(m)
 	registerTemplates(m)
 	m.HandleFunc("POST /api/setup/silo-status", func(w http.ResponseWriter, r *http.Request) {

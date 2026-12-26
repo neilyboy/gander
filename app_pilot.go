@@ -255,6 +255,39 @@ func stockFallback(a ADB) bool {
 	return false
 }
 
+func disabledFallback(disabled, system, services string) string {
+	if !hasHomeOverride(matchLauncher, services) {
+		return ""
+	}
+	for _, pkg := range stockHomes {
+		if packageListHas(disabled, pkg) && packageListHas(system, pkg) {
+			return pkg
+		}
+	}
+	return ""
+}
+
+// Never install a missing system app, change accessibility permissions or
+// disable a launcher. A working override must already be configured.
+func restoreFallback(a ADB, same func() bool) bool {
+	disabled, e1 := a.sh("pm", "list", "packages", "-d", "--user", "0")
+	system, e2 := a.sh("pm", "list", "packages", "-s", "--user", "0")
+	services, e3 := a.sh("settings", "get", "secure", "enabled_accessibility_services")
+	active, e4 := a.sh("settings", "get", "secure", "accessibility_enabled")
+	pkg := disabledFallback(disabled, system, services)
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || active != "1" || pkg == "" || localHold(a, "tv.vanilla.live") != "" || foregroundPackage(a) != matchLauncher || !same() {
+		return false
+	}
+	if _, err := a.sh("pm", "enable", "--user", "0", pkg); err != nil || !stockFallback(a) || !same() {
+		return false
+	}
+	if _, err := a.sh("input", "keyevent", "KEYCODE_HOME"); err != nil {
+		return false
+	}
+	time.Sleep(4 * time.Second)
+	return same() && foregroundPackage(a) == matchLauncher
+}
+
 func checkNewHome(a ADB, box BoxRecord, g goldenSpec) (string, string) {
 	if foregroundPackage(a) != matchLauncher {
 		return "waiting", "Return to QLauncher for visible verification"
@@ -263,8 +296,11 @@ func checkNewHome(a ADB, box BoxRecord, g goldenSpec) (string, string) {
 	if e != nil {
 		return "waiting", "Recheck visible Home"
 	}
-	if !layoutPass(v, g.Theme.Clock, true) || !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) || !stockFallback(a) {
-		return "failed", "Review clock, row, Home routing or stock fallback"
+	if !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) || !stockFallback(a) {
+		return "waiting", "Check QLauncher Home routing and stock fallback, then retry"
+	}
+	if !layoutPass(v, g.Theme.Clock, true) {
+		return "waiting", "Restore the saved app row, clock side and 24 sp size, then retry"
 	}
 	return "done", "Visible layout verified"
 }
@@ -308,8 +344,11 @@ func installPinnedApp(box BoxRecord, b stagedBuild, pin string, g goldenSpec) (s
 		if foregroundPackage(a) != matchLauncher {
 			return "waiting", "Return to QLauncher before update"
 		}
-		if !stockFallback(a) || !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) {
-			return "failed", "Cannot verify both Home routes"
+		if !stockFallback(a) && !restoreFallback(a, same) {
+			return "waiting", "Verify stock Home is enabled and QLauncher answers Home, then retry"
+		}
+		if !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) {
+			return "waiting", "Check QLauncher Home routing, then retry"
 		}
 		v, e := visibleLayout(a, box, g)
 		if e != nil || !layoutPass(v, g.Theme.Clock, false) {
