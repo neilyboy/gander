@@ -541,7 +541,9 @@ func runSetup(r setupRequest, log logger) error {
 				previous := readSetups()[setupKey(info.Serial)].Theme
 				setupMu.Unlock()
 				if previous != nil {
-					syncScene(a, *previous, log)
+					if !syncScene(a, *previous, log) && os.Getenv("GANDER_SUITE") == "1" {
+						fail("scene", errors.New("player did not confirm the saved scene"))
+					}
 				}
 			}
 		}
@@ -559,9 +561,11 @@ func runSetup(r setupRequest, log logger) error {
 				return err
 			}
 			if ok, _ := packageInstalledForUser(a, "tv.vanilla.live"); ok {
-				if !syncScene(a, *r.Theme, log) && r.Baseline != "" {
+				if !syncScene(a, *r.Theme, log) && (r.Baseline != "" || os.Getenv("GANDER_SUITE") == "1") {
 					fail("scene", errors.New("player did not confirm matching scene"))
 				}
+			} else if r.ChanMesh != nil && os.Getenv("GANDER_SUITE") == "1" {
+				fail("scene", errors.New("could not verify the configured player"))
 			}
 		}
 	}

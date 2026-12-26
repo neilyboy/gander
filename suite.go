@@ -68,7 +68,8 @@ func initHomeTV(r io.Reader) error {
 	return nil
 }
 func verifyHomeTV() error {
-	if !newAuth(dataDir).hasPassword() {
+	guard := newAuth(dataDir)
+	if guard.broken || !guard.hasPassword() {
 		return errors.New("console not initialized")
 	}
 	s := loadState()

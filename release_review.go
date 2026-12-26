@@ -48,7 +48,9 @@ func reviewRelease(a CatalogApp) (CatalogApp, ghRelease, error) {
 			return a, rel, nil
 		}
 	}
-	rel, err := latestReleaseForApp(a)
+	// A suite pin is for initial installation only, never a substitute
+	// for a published stable release in the upgrade review.
+	rel, err := publishedReleaseForApp(a)
 	return a, rel, err
 }
 

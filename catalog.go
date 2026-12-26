@@ -149,6 +149,10 @@ func latestReleaseForApp(app CatalogApp) (ghRelease, error) {
 	if pin, ok := suitePin(app); ok {
 		return ghRelease{Tag: pin.tag, Prerelease: true, Assets: []ghAsset{{Name: pin.file, URL: pin.url(), Digest: "sha256:" + pin.sha}}}, nil
 	}
+	return publishedReleaseForApp(app)
+}
+
+func publishedReleaseForApp(app CatalogApp) (ghRelease, error) {
 	if app.DirectURL != "" {
 		return ghRelease{Tag: "direct", Assets: []ghAsset{{Name: filepath.Base(strings.Split(app.DirectURL, "?")[0]), URL: app.DirectURL}}}, nil
 	}
