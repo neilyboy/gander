@@ -28,19 +28,22 @@ case "$pid" in ''|*[!0-9]*) exit 0;; esac
 now=$(date +%s)
 logcat -d -v epoch --pid="$pid" -t 2500 2>/dev/null | awk -v now="$now" '
 $1+0>1000000000 && $1<=now+1 {seen=1;if($1<now-300)next
- if(/ExoPlayerImplInternal: Playback error/)errors++
- if(/LoadTask:.*ArrayIndexOutOfBoundsException/)parser++
-} END{if(seen)print "events",errors+0,parser+0}'
+ if(/ExoPlayerImplInternal: Playback error/){errors++;last=$1}
+ if(/LoadTask:.*ArrayIndexOutOfBoundsException/){parser++;last=$1}
+} END{if(seen)print "events",errors+0,parser+0;if(last)print "age",int(now-last)}'
 `
 
 type playbackReport struct {
-	State   string  `json:"state"`
-	FPS     float64 `json:"fps,omitempty"`
-	Signal  *int    `json:"signal,omitempty"`
-	Tunnel  *bool   `json:"tunnel,omitempty"`
-	Errors  *int    `json:"errors,omitempty"`
-	Parser  *int    `json:"parser,omitempty"`
-	Streams *int    `json:"streams,omitempty"`
+	Relay    *relayReading `json:"relay,omitempty"`
+	Note     string        `json:"note,omitempty"`
+	EventAge *int          `json:"eventAge,omitempty"`
+	State    string        `json:"state"`
+	FPS      float64       `json:"fps,omitempty"`
+	Signal   *int          `json:"signal,omitempty"`
+	Tunnel   *bool         `json:"tunnel,omitempty"`
+	Errors   *int          `json:"errors,omitempty"`
+	Parser   *int          `json:"parser,omitempty"`
+	Streams  *int          `json:"streams,omitempty"`
 }
 
 type frameSample struct {
@@ -91,6 +94,10 @@ func playbackResult(a, b frameSample, raw string) playbackReport {
 			continue
 		}
 		switch v[0] {
+		case "age":
+			if a.pid == b.pid && b.pid > 0 && x >= 0 && x <= 300 {
+				r.EventAge = &x
+			}
 		case "RSSI:":
 			if x >= -110 && x < 0 {
 				r.Signal = &x
@@ -164,7 +171,7 @@ func checkPlayback(w http.ResponseWriter, r *http.Request) {
 	s := loadState()
 	s.Boxes = []BoxRecord{b}
 	if status, ok := roomChecks(s)[chanmeshUsernameForBox(b, s.ChanMesh)]; ok {
-		report.Streams = &status.Streams
+		report.compareRelay(status)
 	}
 	writeJSON(w, report)
 }

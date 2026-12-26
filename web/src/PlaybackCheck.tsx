@@ -1,7 +1,9 @@
 import {useEffect,useRef,useState} from 'react'
 import {Activity} from 'lucide-react'
 
-type Reading={state:string;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number}
+type Reading={state:string;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
+const issues:Record<string,string>={timeout:'Packet timeout',gap:'Packet gap',connect:'Connection timeout',ended:'Feed ended',interruption:'Feed interrupted'}
+const packetAge=(ms:number)=>ms<0?'Waiting':ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
 type Sample=Reading&{at:number}
 export default function PlaybackCheck({address,api,disabled}:{address:string;api:(path:string,body:any)=>Promise<Reading>;disabled:boolean}){
  const [rows,setRows]=useState<Sample[]>([])
@@ -46,10 +48,16 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
     ['Player errors',current.errors??'Unknown'],
     ['Parser errors',current.parser??'Unknown']
    ].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-   <small>Errors cover up to five minutes of recent TumbleTV logs. Counts overlap across checks. A shared login can include other rooms.</small>
+   <strong>ChanMesh · login activity</strong>
+   <p>{current.note||'Relay status unavailable. TV measurements are independent.'}</p>
+   {current.relay&&<dl>
+    <div><dt>Last packet</dt><dd>{packetAge(current.relay.packetMS)}</dd></div>
+    <div><dt>Latest relay event</dt><dd>{current.relay.issue?issues[current.relay.issue]+' · '+current.relay.issueSec+'s ago':'None reported'}</dd></div>
+    {current.eventAge!=null&&<div><dt>Latest TV error</dt><dd>{current.eventAge}s ago</dd></div>}
+   </dl>}
+   <small>Relay data belongs to the login, not necessarily this TV. Errors cover up to five minutes. Counts overlap across checks.</small>
    {current.state==='No frame advance sampled'&&<p className="warnline">A paused picture can look like a stall. Check again during playback.</p>}
-   {!!current.parser&&<p className="warnline">The player reported a parsing failure. Compare this time with relay incidents in ChanMesh.</p>}
-   {rows.length>1&&<details><summary>{rows.length} samples this visit</summary>{rows.map(r=><small key={r.at}>{time(r.at)} · {r.state}{r.fps?' · '+r.fps+' fps':''} · {r.errors??'?'} player / {r.parser??'?'} parser errors</small>)}</details>}
+   {rows.length>1&&<details><summary>{rows.length} samples this visit</summary>{rows.map(r=><small key={r.at}>{time(r.at)} · {r.state}{r.fps?' · '+r.fps+' fps':''} · {r.errors??'?'} player / {r.parser??'?'} parser errors{r.relay?' · Packet: '+packetAge(r.relay.packetMS)+(r.relay.issue?' · '+issues[r.relay.issue]:''):''}</small>)}</details>}
   </div>}
  </div>
 }

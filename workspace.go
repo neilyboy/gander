@@ -37,6 +37,7 @@ func roomChecks(s AppState) map[string]meshStatus {
 		}
 		var v struct {
 			meshStatus
+			Relay    *relayReading
 			Protocol int
 			Watching *bool
 			Streams  *int
@@ -47,7 +48,7 @@ func roomChecks(s AppState) map[string]meshStatus {
 		if resp.StatusCode != 200 || e != nil || v.Protocol != 1 || v.Watching == nil || v.Streams == nil || *v.Streams < 0 || v.Version == nil || v.Checks == nil {
 			continue
 		}
-		out[user] = meshStatus{Scoped: true, Clock: v.Clock, Streams: *v.Streams, Watching: *v.Watching || *v.Streams > 0, Version: *v.Version, Checks: v.Checks}
+		out[user] = meshStatus{Scoped: true, Clock: v.Clock, Streams: *v.Streams, Watching: *v.Watching || *v.Streams > 0, Version: *v.Version, Checks: v.Checks, relay: v.Relay}
 	}
 	return out
 }

@@ -6,6 +6,34 @@ import (
 	"testing"
 )
 
+func TestRelayEvidence(t *testing.T) {
+	ms := int64(140)
+	age := 12
+	s := meshStatus{Streams: 1, relay: &relayReading{PacketMS: &ms, Issue: "timeout", IssueSec: 18, Resumed: true}}
+	check := func(want string, visible bool) {
+		r := playbackReport{EventAge: &age}
+		r.compareRelay(s)
+		if (r.Relay != nil) != visible || !strings.Contains(r.Note, want) {
+			t.Fatal(r.Note)
+		}
+	}
+	check("within 15 seconds", true)
+	age = 99
+	check("No matching TV", true)
+	ms = 4000
+	check("three seconds", true)
+	ms = 100
+	s.Streams = 2
+	check("Several", false)
+	s.Streams = 0
+	check("No active", false)
+	s.Streams = 1
+	s.relay.Issue = "private upstream text"
+	check("unavailable", false)
+	s.relay = nil
+	check("unavailable", false)
+}
+
 func TestPlaybackSample(t *testing.T) {
 	a := parseFrames("player 20\nframe 50000 59.94\nframe 12 25")
 	b := parseFrames("player 20\nframe 50100 59.94\nframe 55000 NaN")

@@ -54,6 +54,7 @@ type planRequest struct {
 	Guard, Canary                          bool
 }
 type meshStatus struct {
+	relay    *relayReading
 	Scoped   bool
 	Clock    bool
 	Shared   bool
