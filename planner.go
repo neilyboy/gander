@@ -286,6 +286,7 @@ func registerPlanner(mux *http.ServeMux) {
 	registerPilot(mux)
 	registerGolden(mux)
 	mux.HandleFunc("GET /api/plans", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
 		ledgerMu.Lock()
 		p, e := readLedger()
 		ledgerMu.Unlock()
@@ -293,13 +294,17 @@ func registerPlanner(mux *http.ServeMux) {
 			writeErr(w, e)
 			return
 		}
+		evidence := reviewEvidence(p)
 		for _, j := range p.Jobs {
 			for i := range j.Targets {
 				j.Targets[i].Serial = ""
 				j.Targets[i].Mapping = ""
 			}
 		}
-		writeJSON(w, p)
+		writeJSON(w, struct {
+			planState
+			Evidence *pilotEvidence `json:",omitempty"`
+		}{p, evidence})
 	})
 	mux.HandleFunc("GET /api/plans/status", func(w http.ResponseWriter, r *http.Request) {
 		s := loadState()

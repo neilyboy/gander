@@ -898,7 +898,28 @@ function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;se
 }
 
 type FleetJob={PilotKey?:string;Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
-type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[]}
+type Evidence={Job:string;Version:number;Monitoring:boolean;Totals:{Moving:number;Still:number;Unknown:number;ErrorSamples:number;RelayGaps:number;Reconnects:number;Avoided:number;Limits:number;FirstMoving:number;LastMoving:number}}
+type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[];Evidence?:Evidence}
+function PilotReadings({e,room}:{e:Evidence;room:string}){
+ const t=e.Totals
+ const flagged=t.Still+t.ErrorSamples+t.Limits+t.RelayGaps+t.Reconnects>0
+ const stamp=(at:number)=>new Date(at*1000).toLocaleString()
+ return <section className="playbackCheck" aria-label="Reference playback">
+  <div className="storageReview">
+   <h3><Activity size={16}/>Reference playback · {room}</h3>
+   <strong>{!e.Monitoring?'Monitoring paused':flagged?'Review playback signals':!t.Moving?'No verified video yet':'Video observed'}</strong>
+   <small>TumbleTV {e.Version} · Installed checksum required for each sample · Last 7 days of this pilot</small>
+   <dl>{[
+     ['Moving frames',t.Moving],['Still samples',t.Still],['Unmeasured',t.Unknown],
+     ['Error samples',t.ErrorSamples],['Login gap samples',t.RelayGaps],['Reconnects',t.Reconnects],
+     ['Retries avoided',t.Avoided],['Retry limits',t.Limits]
+   ].map(([label,n])=><div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>
+   {t.LastMoving>0&&<small>First motion: {stamp(t.FirstMoving)} · Latest: {stamp(t.LastMoving)}</small>}
+   <p>{!e.Monitoring?'Enable history for the reference TV in Box setup.':!t.Moving?'Open the signed player on the reference TV for normal viewing. Idle time, earlier builds and the test app do not count.':flagged?'Inspect the room in Household playback. A pause can look still, error samples overlap and login gaps may involve other rooms.':'Confirm sound, navigation and recovery on the reference TV before approval.'}</p>
+   <small>Samples are not uptime. No automatic promotion. <a href="#setup">Open Box setup</a></small>
+  </div>
+ </section>
+}
 type MeshCheck={Scoped?:boolean;Clock?:boolean;Watching:boolean;Version:number;Shared?:boolean;Streams?:number;Activity?:string;Checks:Record<string,{At:string;Version:number}>|null}
 const toggleId=(items:string[],id:string)=>items.includes(id)?items.filter(x=>x!==id):[...items,id]
 function Plans({state,selected,notify,initial}:{state:AppState;selected:string;initial:string[];notify:(msg:string)=>void}){
@@ -982,9 +1003,10 @@ function Plans({state,selected,notify,initial}:{state:AppState;selected:string;i
  {!data.Jobs.length&&<div className="card">No scheduled jobs yet.</div>}
  {data.Jobs.map(j=><div key={j.ID} className="card job"><div className="cardhead"><h2>{j.Title} · {j.Mode}</h2><span className={'status '+j.Status}>{j.Status}</span></div>
  <small>{date(j.Start)} · {j.Independent?'Independent queue · no expiry':'Until '+date(j.Until)}</small>
+ {data.Evidence?.Job===j.ID&&<PilotReadings e={data.Evidence} room={state.boxes.find(b=>b.id===j.Targets[0]?.ID)?.name||'Reference TV'}/>}
  {j.Targets.map((t,i)=><div key={t.ID} className="target"><b>{state.boxes.find(b=>b.id===t.ID)?.name||t.ID}</b> · {t.State} · {t.Attempts} {t.Attempts===1?'attempt':'attempts'}<small>{t.Note}{t.State==='waiting'&&j.Status==='queued'&&(!j.Canary||i===0)?' · eligible '+date(t.Next):''}</small>
  {j.PilotKey&&j.Status==='queued'&&(!j.Canary||i===0)&&t.State==='waiting'&&t.Attempts>0&&Date.parse(t.Next)>Date.now()&&<button disabled={busy} onClick={()=>post({Action:'retry-pilot',ID:j.ID,Boxes:[t.ID]})}>Retry now</button>}</div>)}
- <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>confirm('First TV verified? Continue to the remaining targets?')&&post({Action:'approve',ID:j.ID})}>Approve remaining boxes</button>}
+ <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>confirm((data.Evidence?.Job===j.ID&&!data.Evidence.Totals.Moving?'No verified moving video recorded for this candidate. ':'')+'First TV verified? Continue to the remaining targets?')&&post({Action:'approve',ID:j.ID})}>Approve remaining boxes</button>}
  {['queued','review'].includes(j.Status)&&<button className="danger" disabled={busy} onClick={()=>confirm('Cancel remaining work? Completed installs stay in place.')&&post({Action:'cancel',ID:j.ID})}>Cancel remaining</button>}</div></div>)}</>}
  {tab==='TV sync'&&<section className="card"><div className="cardhead"><h2>ChanMesh requests</h2><button onClick={async()=>{try{check(await api('/api/plans/status'));fail('')}catch(e){check({});fail((e as Error).message)}}}>Check status</button></div>
  <p>Per login since ChanMesh restarted. A request does not prove a guide appeared on screen. Shared mappings combine TVs.</p>

@@ -22,6 +22,7 @@ type playbackEvent struct {
 	Label string
 }
 type playbackHistory struct {
+	Pilot                *pilotWindow `json:",omitempty"`
 	Enabled              bool
 	Next, Last           int64
 	Status               string
@@ -68,6 +69,16 @@ func savePlaybackBook(b playbackBook) error {
 func (h *playbackHistory) trim(now int64) bool {
 	old := now - 7*24*3600
 	changed := false
+	if h.Pilot != nil {
+		for len(h.Pilot.Hours) > 0 && h.Pilot.Hours[0].At <= old {
+			h.Pilot.Hours = h.Pilot.Hours[1:]
+			changed = true
+		}
+		if len(h.Pilot.Hours) == 0 {
+			h.Pilot = nil
+			changed = true
+		}
+	}
 	for len(h.Hours) > 0 && h.Hours[0].At <= old {
 		h.Hours = h.Hours[1:]
 		changed = true
@@ -106,6 +117,7 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 		h.Hours = append(h.Hours, playbackHour{At: hour})
 	}
 	bucket := &h.Hours[len(h.Hours)-1]
+	trial := h.trialBucket(now, r.trial)
 	event := func(label string) { h.Events = append(h.Events, playbackEvent{At: now, Label: label}) }
 	for _, m := range r.marks {
 		if m.ms <= h.LastRetry[m.kind] || retryLabels[m.kind] == "" {
@@ -115,6 +127,16 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 			h.LastRetry = map[string]int64{}
 		}
 		h.LastRetry[m.kind] = m.ms
+		if trial != nil {
+			switch m.kind {
+			case "retry_started":
+				trial.Reconnects++
+			case "retry_avoided":
+				trial.Avoided++
+			case "retry_limit":
+				trial.Limits++
+			}
+		}
 		switch m.kind {
 		case "retry_started":
 			bucket.Reconnects++
@@ -138,6 +160,26 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 		bucket.Unknown++
 	}
 	gap := r.Relay != nil && r.Relay.PacketMS != nil && *r.Relay.PacketMS >= 3000
+	if trial != nil {
+		switch {
+		case moving:
+			trial.Moving++
+			if trial.FirstMoving == 0 {
+				trial.FirstMoving = now
+			}
+			trial.LastMoving = now
+		case still:
+			trial.Still++
+		default:
+			trial.Unknown++
+		}
+		if gap {
+			trial.RelayGaps++
+		}
+		if r.EventAge != nil {
+			trial.ErrorSamples++
+		}
+	}
 	if gap {
 		bucket.RelayGaps++
 	}
@@ -241,7 +283,9 @@ func playbackHistoryAPI(w http.ResponseWriter, r *http.Request) {
 		default:
 		}
 	}
-	writeJSON(w, h)
+	view := *h
+	view.Pilot = nil
+	writeJSON(w, &view)
 }
 
 type playbackSummary struct {

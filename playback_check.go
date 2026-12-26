@@ -36,6 +36,7 @@ $1+0>1000000000 && $1<=now+1 {seen=1;if($1<now-300)next
 `
 
 type playbackReport struct {
+	trial    string
 	Recovery map[string]int `json:"recovery,omitempty"`
 	marks    []retryMark
 	Relay    *relayReading `json:"relay,omitempty"`
@@ -212,11 +213,26 @@ func samplePlayback(ctx context.Context, b BoxRecord, background bool) (playback
 	case <-time.After(time.Second - time.Since(start)):
 	}
 	second, e := a.run(5*time.Second, "shell", playbackSample)
+	before, after := parseFrames(first), parseFrames(second)
+	trial := ""
+	if background && e == nil && before.pid > 0 && before.pid == after.pid {
+		trial = verifiedTrial(b, func() string {
+			sum, err := a.run(5*time.Second, "shell", `
+path=$(pm path tv.vanilla.live)
+case "$path" in package:/*/base.apk) ;; *) exit 1;; esac
+sha256sum "${path#package:}" | awk 'NR==1 {print $1}'`)
+			if err != nil {
+				return ""
+			}
+			return strings.TrimSpace(sum)
+		})
+	}
 	current, err := householdRecord(b.Address)
 	if e != nil || err != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
 		return playbackReport{}, errors.New("TV changed or second sample unavailable")
 	}
-	report := playbackResult(parseFrames(first), parseFrames(second), counters)
+	report := playbackResult(before, after, counters)
+	report.trial = trial
 	s := loadState()
 	s.Boxes = []BoxRecord{b}
 	if status, ok := roomChecks(s)[chanmeshUsernameForBox(b, s.ChanMesh)]; ok {
