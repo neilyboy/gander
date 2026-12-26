@@ -73,7 +73,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  async function scan(){
   if(!target)return notify('Pick a box first')
   setBusy(true)
-  try{const r=await api('/api/setup/apps',{address:target});setFound(r.apps||[]);notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
+  try{const r=await api('/api/setup/apps',{address:target});setFound((r.apps||[]).map((a:{id:string;name:string;off?:boolean})=>({id:a.id,name:a.name,label:a.off?`${a.name} (switched off, turns back on)`:a.name})));notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
   catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
  const problems:string[]=[]

@@ -176,6 +176,27 @@ func appLabel(pkg string) string {
 type boxApp struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Off  bool   `json:"off,omitempty"`
+}
+
+// switchedOff reports the third-party apps a person has turned off on the box.
+// They stay installed, so the home row can offer them and turn them back on.
+func switchedOff(a ADB) map[string]bool {
+	out, _ := a.sh("pm", "list", "packages", "-d", "-3", "--user", "0")
+	off := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if pkg := strings.TrimPrefix(strings.TrimSpace(line), "package:"); packageName.MatchString(pkg) {
+			off[pkg] = true
+		}
+	}
+	return off
+}
+
+// declaresTVLauncher is true when a switched-off app would appear on a TV home
+// row once it is on again.
+func declaresTVLauncher(a ADB, pkg string) bool {
+	out, _ := a.sh("dumpsys", "package", pkg)
+	return strings.Contains(out, "android.intent.category.LEANBACK_LAUNCHER")
 }
 
 // boxOwnApps lists the TV apps already on a box that are not Gander's own.
@@ -190,10 +211,20 @@ func boxOwnApps(a ADB) ([]boxApp, error) {
 			managed[app.PackageName] = true
 		}
 	}
+	off := switchedOff(a)
 	out := []boxApp{}
 	for _, line := range strings.Split(third, "\n") {
 		pkg := strings.TrimPrefix(strings.TrimSpace(line), "package:")
-		if !packageName.MatchString(pkg) || managed[pkg] || launchComponent(a, pkg) == "" {
+		if !packageName.MatchString(pkg) || managed[pkg] {
+			continue
+		}
+		if off[pkg] {
+			if declaresTVLauncher(a, pkg) {
+				out = append(out, boxApp{ID: "pkg:" + pkg, Name: appLabel(pkg), Off: true})
+			}
+			continue
+		}
+		if launchComponent(a, pkg) == "" {
 			continue
 		}
 		out = append(out, boxApp{ID: "pkg:" + pkg, Name: appLabel(pkg)})
@@ -577,8 +608,15 @@ func setupHome(a ADB, t slateTheme, ids []string, names map[string]string, do fu
 			title = strings.TrimSpace(names[id])
 		}
 		component := launchComponent(a, pkg)
+		if component == "" && packageName.MatchString(pkg) && switchedOff(a)[pkg] {
+			// Picking a switched-off app for the home row is the request to use it.
+			if out, err := a.sh("pm", "enable", "--user", "0", pkg); err == nil && strings.Contains(out, "new state: enabled") {
+				log("  + %s was switched off on this box and is on again", title)
+				component = launchComponent(a, pkg)
+			}
+		}
 		if component == "" {
-			log("  ! %s is not installed, so it is left off the home row", title)
+			log("  ! %s is not on this box, so it is left off the home row", title)
 			continue
 		}
 		tiles = append(tiles, slateTile{ID: tile, Name: title, Component: component})
