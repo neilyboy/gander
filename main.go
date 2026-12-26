@@ -144,6 +144,7 @@ func main() {
 	} else {
 		go runPlanner()
 		go runMonitor()
+		go runPlaybackHistory()
 	}
 	log.Fatal(http.Serve(ln, guard.protect(handler)))
 }

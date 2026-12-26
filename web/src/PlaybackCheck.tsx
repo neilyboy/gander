@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {Activity} from 'lucide-react'
+import PlaybackHistory from './PlaybackHistory'
 
 type Reading={state:string;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
 const issues:Record<string,string>={timeout:'Packet timeout',gap:'Packet gap',connect:'Connection timeout',ended:'Feed ended',interruption:'Feed interrupted'}
@@ -18,7 +19,7 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
   try{
    const r=await api('/api/setup/playback',{address})
    setRows(old=>[{...r,at:Date.now()},...old].slice(0,40))
-  }catch(e){setError((e as Error).message);setUntil(0)}
+  }catch(e){const message=(e as Error).message;setError(message);if(!message.startsWith('Setup busy'))setUntil(0)}
   finally{active.current=false;setRunning(false)}
  }
  useEffect(()=>{
@@ -32,7 +33,7 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
  const time=(at:number)=>new Date(at).toLocaleTimeString()
  return <div className="fleetAudit playbackCheck">
   <h3><Activity size={16}/> Playback check</h3>
-  <p className="muted">Samples the selected TV without opening a stream. Monitoring pauses in a hidden tab.</p>
+  <p className="muted">Samples the TV without opening a stream. The 10-minute watch pauses in a hidden tab.</p>
   <div className="buttonrow">
    <button type="button" disabled={disabled||running||!!until} onClick={()=>void check()}>{running?'Sampling…':'Check playback'}</button>
    <button type="button" disabled={!until&&(disabled||running)} onClick={()=>{if(until)setUntil(0);else{setUntil(Date.now()+600000);void check()}}}>{until?'Stop monitoring':'Watch for 10 min'}</button>
@@ -59,5 +60,6 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
    {current.state==='No frame advance sampled'&&<p className="warnline">A paused picture can look like a stall. Check again during playback.</p>}
    {rows.length>1&&<details><summary>{rows.length} samples this visit</summary>{rows.map(r=><small key={r.at}>{time(r.at)} · {r.state}{r.fps?' · '+r.fps+' fps':''} · {r.errors??'?'} player / {r.parser??'?'} parser errors{r.relay?' · Packet: '+packetAge(r.relay.packetMS)+(r.relay.issue?' · '+issues[r.relay.issue]:''):''}</small>)}</details>}
   </div>}
+  <PlaybackHistory address={address} api={api}/>
  </div>
 }

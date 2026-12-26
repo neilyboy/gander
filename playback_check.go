@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -137,35 +138,57 @@ func checkPlayback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, e)
 		return
 	}
+	report, e := samplePlayback(r.Context(), b, false)
+	if e != nil {
+		writeErr(w, e)
+		return
+	}
+	writeJSON(w, report)
+}
+
+// Caller holds bench. Background samples never launch or wake a player.
+func samplePlayback(ctx context.Context, b BoxRecord, background bool) (playbackReport, error) {
 	a := ADB{path: findADB(), target: normalizeTarget(b.Address)}
 	if a.path == "" {
-		writeErr(w, errors.New("platform tools unavailable"))
-		return
+		return playbackReport{}, errors.New("platform tools unavailable")
 	}
 	if state, _ := a.run(3*time.Second, "get-state"); strings.TrimSpace(state) != "device" {
 		_, _ = ADB{path: a.path}.run(5*time.Second, "connect", a.target)
 	}
 	if adbDeviceSerial(a) != b.Serial {
-		writeErr(w, errors.New("TV offline or identity not verified"))
-		return
+		return playbackReport{}, errors.New("TV offline or identity not verified")
+	}
+	if background {
+		awake, e := a.run(4*time.Second, "shell", "dumpsys power | grep -m1 mWakefulness=")
+		if e != nil || !strings.Contains(awake, "mWakefulness=") {
+			return playbackReport{}, errors.New("power unknown")
+		}
+		if !strings.Contains(awake, "mWakefulness=Awake") {
+			return playbackReport{State: "Idle"}, nil
+		}
+		front := foregroundPackage(a)
+		if front == "" {
+			return playbackReport{}, errors.New("app unknown")
+		}
+		if front != "tv.vanilla.live" {
+			return playbackReport{State: "Idle"}, nil
+		}
 	}
 	first, e := a.run(5*time.Second, "shell", playbackSample)
 	if e != nil {
-		writeErr(w, errors.New("frame sample unavailable"))
-		return
+		return playbackReport{}, errors.New("frame sample unavailable")
 	}
 	start := time.Now()
 	counters, _ := a.run(5*time.Second, "shell", playbackCounters)
 	select {
-	case <-r.Context().Done():
-		return
+	case <-ctx.Done():
+		return playbackReport{}, ctx.Err()
 	case <-time.After(time.Second - time.Since(start)):
 	}
 	second, e := a.run(5*time.Second, "shell", playbackSample)
-	current, err := householdRecord(req.Address)
+	current, err := householdRecord(b.Address)
 	if e != nil || err != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
-		writeErr(w, errors.New("TV changed or second sample unavailable"))
-		return
+		return playbackReport{}, errors.New("TV changed or second sample unavailable")
 	}
 	report := playbackResult(parseFrames(first), parseFrames(second), counters)
 	s := loadState()
@@ -173,5 +196,5 @@ func checkPlayback(w http.ResponseWriter, r *http.Request) {
 	if status, ok := roomChecks(s)[chanmeshUsernameForBox(b, s.ChanMesh)]; ok {
 		report.compareRelay(status)
 	}
-	writeJSON(w, report)
+	return report, nil
 }

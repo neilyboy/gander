@@ -245,6 +245,7 @@ func cleanupWithPolicy(a ADB, b BoxRecord, ids, reviewed []string, log logger, m
 
 func registerAudit(m *http.ServeMux) {
 	m.HandleFunc("POST /api/setup/playback", checkPlayback)
+	m.HandleFunc("POST /api/setup/playback-history", playbackHistoryAPI)
 	registerStorageBatch(m)
 	m.HandleFunc("POST /api/setup/audit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

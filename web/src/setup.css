@@ -98,6 +98,11 @@
 .playbackCheck dt,.playbackCheck small{color:var(--muted);font-size:12px;display:block;line-height:1.5}
 .playbackCheck dd{margin:2px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
 .playbackCheck details{margin-top:8px}
+.historyPanel{border-top:1px solid var(--line);margin-top:16px}
+.historyPanel .buttonrow{margin:9px 0}
+.historyPanel button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.historyPanel details{max-height:220px;overflow:auto}
+.historyPanel summary{cursor:pointer}
 .storageReview{padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-block:5px}
 .storageReview summary{padding:8px 0 2px;color:inherit;font-weight:600}
 .storageReview .check{margin:9px 0;align-items:flex-start}
