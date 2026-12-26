@@ -9,6 +9,7 @@ type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]
 type Result={id:string;report?:Check;error?:string}
 type Run={At:number;Rooms:Record<string,Check|null>}
 type ReleaseRow={ID:string;Tag:string;Asset:string;Pin:string;Digest:string;Status:string}
+type AppCheck={Digest:string;Status:string;Saved:number;Release:number;Ready:boolean;Rooms:Record<string,string>}
 type Schedule={Key:string;Enabled:boolean;Next:number;Runs:Run[]}
 const when=(at:number)=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 function changes(v:Check|null,old:Check|null|undefined){
@@ -45,6 +46,19 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [watchApps,trackApps]=useState(()=>localStorage.getItem('watchBaselineApps')==='yes')
  const [appRows,showApps]=useState<ReleaseRow[]>()
  const [appError,appFail]=useState('')
+ const [evidence,saveEvidence]=useState<Record<string,AppCheck>>({})
+ const [examining,examine]=useState('')
+ useEffect(()=>saveEvidence({}),[base?.Key,revision])
+ async function inspectApp(row:ReleaseRow,start=false){
+  if(!base||busy||scanning||examining||pilot)return
+  if(start&&!confirm('Install '+(labels[row.ID]||row.ID)+' on '+name(base.Reference)+' first? The remaining TVs will wait for approval.'))return
+  examine(row.ID);appFail('')
+  try{
+   const result=await api('/api/app-pilot',{Action:start?'start':'inspect',Key:base.Key,ID:row.ID,Digest:row.Digest,Revision:revision,Boxes:[base.Reference,...rooms.map(b=>b.id)]})
+   if(start)setPilotStarted(true)
+   else saveEvidence(old=>({...old,[row.ID]:result}))
+  }catch(e){appFail((e as Error).message)}finally{examine('')}
+ }
  useEffect(()=>{
   showApps(undefined);appFail('')
   if(!base||!watchApps)return
@@ -183,12 +197,23 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
    <small>Compares saved files with published GitHub checksums on opening and hourly while open. A different file is not necessarily an upgrade. No APK downloads or installs.</small>
    {watchApps&&appError&&<p role="alert">{appError}</p>}
    {watchApps&&!appError&&!appRows&&<small>Checking releases…</small>}
-   {watchApps&&appRows?.map(row=><details className="checkRoom" key={row.ID}>
+   {watchApps&&appRows?.map(row=>{const check=evidence[row.ID];return <details className="checkRoom" key={row.ID}>
     <summary><b>{base.Names?.[row.ID]||labels[row.ID]||row.ID}</b><span data-state={row.Status==='Different file'?'Review':''}>{row.Status}</span></summary>
     <dl>{[['Release',row.Tag],['File',row.Asset],['Published SHA-256',row.Digest],['Saved SHA-256',row.Pin]].map(([label,value])=>value&&<div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {row.ID==='gander-launcher'&&<small>Keep the Gander build for the custom clock layout. Verify signing compatibility before replacing it.</small>}
     {row.ID==='silo'&&<small>Compares the saved APK only. Split installs may use a different signing key.</small>}
-   </details>)}
+    {row.Pin&&row.Digest&&['silo','electriceel','gander-launcher'].includes(row.ID)&&<>
+     <button disabled={busy||scanning||!!examining||!!pilot} onClick={()=>inspectApp(row)}>{examining===row.ID?'Checking…':row.Digest===row.Pin?'Verify signature and TVs':'Download and check compatibility'}</button>
+     {check&&check.Digest===row.Digest&&<div role="status">
+      <p>{check.Status} · build {check.Saved}{check.Saved!==check.Release?' → '+check.Release:''}</p>
+      <dl>{Object.entries(check.Rooms).map(([id,status])=><div key={id}><dt>{name(id)}</dt><dd>{status==='Same version · split'?'Split install · manual review':status}</dd></div>)}</dl>
+      {row.ID==='gander-launcher'?<small>Inspection only. The launcher will not be replaced.</small>:check.Ready&&!pilot&&rooms.length>0?
+       <><small>Install in place at Home. {rooms.length} other TVs wait for approval. No uninstall or account reset.</small>
+       <button disabled={busy||scanning||!!examining} onClick={()=>inspectApp(row,true)}>Start app pilot on {name(base.Reference)}</button></>:
+       <small>{row.Pin===row.Digest?'Already pinned. No installation needed.':'No automatic installation. Review version, signature and room results.'}</small>}
+     </div>}
+    </>}
+   </details>})}
   </div>}
   {base&&!review&&historyError&&<p role="alert">Scheduled history unavailable. Reload to check the baseline.</p>}
   {base&&!review&&schedule&&<div className="verification">

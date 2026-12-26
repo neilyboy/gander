@@ -24,6 +24,7 @@ type planState struct {
 	Jobs     []fleetJob
 }
 type fleetJob struct {
+	PilotApp                                 string `json:",omitempty"`
 	PilotKey                                 string `json:",omitempty"`
 	RetireLegacy                             bool   `json:",omitempty"`
 	MatchHome, CleanExtras, Interrupt        bool
@@ -156,6 +157,9 @@ func catalogStamp(s AppState) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 func planJob(p *planState, r planRequest, s AppState, now time.Time) (fleetJob, error) {
+	return planForPackage(p, r, s, now, "tv.vanilla.live")
+}
+func planForPackage(p *planState, r planRequest, s AppState, now time.Time, pkg string) (fleetJob, error) {
 	j := fleetJob{ID: randHex(12), Mode: r.Mode, Start: r.Start, Until: r.Until, Status: "queued", Guard: r.Guard, Canary: r.Canary, Digest: r.Digest, Catalog: catalogStamp(s)}
 	if j.Start.IsZero() {
 		j.Start = now
@@ -172,7 +176,7 @@ func planJob(p *planState, r planRequest, s AppState, now time.Time) (fleetJob, 
 		return j, err
 	}
 	if r.Independent {
-		if r.Mode != "apk" || p.Builds[r.Digest].Package != "tv.vanilla.live" || !r.Guard {
+		if pkg == "" || r.Mode != "apk" || p.Builds[r.Digest].Package != pkg || !r.Guard {
 			return j, errors.New("independent updates require a saved TumbleTV build and playback checks")
 		}
 		for _, box := range boxes {
@@ -277,6 +281,7 @@ func meshChecks(s AppState) (map[string]meshStatus, error) {
 	return confirmed, nil
 }
 func registerPlanner(mux *http.ServeMux) {
+	registerAppPilot(mux)
 	registerPilot(mux)
 	registerGolden(mux)
 	mux.HandleFunc("GET /api/plans", func(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +360,7 @@ func registerPlanner(mux *http.ServeMux) {
 			case "remove-profile":
 				delete(p.Profiles, req.Title)
 			case "remove-build":
-				if p.Golden != nil && p.Golden.Digest == req.Digest {
+				if p.Golden != nil && (p.Golden.Digest == req.Digest || bundleUses(*p.Golden, req.Digest)) {
 					return errors.New("the household baseline uses this build")
 				}
 				if !digestPattern.MatchString(req.Digest) {
@@ -589,6 +594,9 @@ func executeTarget(j fleetJob, t jobTarget, b stagedBuild) (string, string) {
 		if j.Independent {
 			if t.Mapping == "" || t.Mapping != chanmeshUsernameForBox(box, s.ChanMesh) {
 				return "failed", "Room mapping changed"
+			}
+			if j.PilotApp != "" {
+				return runAppPilot(j, box, b)
 			}
 			if !j.Guard || b.Package != "tv.vanilla.live" || b.Version <= 0 {
 				return "failed", "Invalid independent update"

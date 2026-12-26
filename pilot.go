@@ -173,9 +173,9 @@ func recheckPilot(id string) error {
 		if !ok || b.Serial != t.Serial || t.ID != p.Golden.Reference || t.State != "done" {
 			return errors.New("Reference TV changed")
 		}
-		result, e := inspectWithPlayer(b.Address, j.PilotKey, t.Serial, j.Digest)
+		result, e := inspectWithApp(b.Address, j.PilotKey, t.Serial, j.PilotApp, j.Digest)
 		report, ok := result.(baselineReport)
-		if e != nil || !ok || !pilotMatches(report) {
+		if e != nil || !ok || !pilotMatches(report) || (j.PilotApp != "" && report.Apps[j.PilotApp] != "Exact") {
 			return errors.New("Cannot confirm reference build and configuration; check the TV and retry")
 		}
 	}
@@ -228,6 +228,14 @@ func promotePlayer(p *planState, j fleetJob) {
 		}
 	}
 	b := p.Builds[j.Digest]
+	if j.PilotApp != "" {
+		if !eligibleApp(j.PilotApp) || b.Package != portableApps[j.PilotApp] || b.Digest != j.Digest || p.Golden.Bundle[j.PilotApp] == "" || fileSHA256(bundlePath(j.Digest)) != j.Digest {
+			return
+		}
+		p.Golden.Bundle[j.PilotApp] = j.Digest
+		p.Golden.Key = randHex(16)
+		return
+	}
 	if b.Digest != j.Digest || b.Package != "tv.vanilla.live" || b.Version <= p.Golden.Version {
 		return
 	}

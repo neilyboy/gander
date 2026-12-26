@@ -4,6 +4,10 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+Expand a tracked app to verify the saved APK with Android apksigner and compare each household installation by SHA-256. The Docker build includes the verifier and Java runtime. A matching file inherits the saved APK's verified signature. Split packages and different files are not assumed to have the same signer. They require manual review. Inspection does not modify TVs. Checking a different release downloads the APK to the controller and retains eligible builds.
+
+Silo and Electric Eel can use a reference-first pilot only when every room has the exact pinned app, the other checks pass, and the release is a newer version with the same package and single verified signing certificate. Return TVs to managed Home for installation. Approve remaining TVs in Fleet history after testing the reference. A successful rollout changes only that app's pin. No application uninstall, account import, or automatic downgrade. QLauncher is inspection-only pending custom layout validation.
+
 For reference-first player updates only, a busy shared login can belong to another room. A sleeping or dreaming target may proceed only if its process list includes Android system_server and no TumbleTV process, its identity still matches, and local foreground, media and audio checks pass. Unknown account status still defers. Individual logins retain the normal playback hold.
 
 **Track launcher and other home apps** is an optional browser setting. It compares the baseline with GitHub metadata for built-in public repositories when Box setup opens and hourly while it stays open. A different file is not proof of a newer version or compatible Android signature. Direct URLs, custom sources and disabled entries remain manual. No APK is downloaded or installed by this check.

@@ -266,6 +266,10 @@ func inspectHousehold(address, key string) (any, error) {
 }
 
 func inspectWithPlayer(address, key, serial, digest string) (any, error) {
+	return inspectWithApp(address, key, serial, "", digest)
+}
+
+func inspectWithApp(address, key, serial, id, digest string) (any, error) {
 	if !bench.TryLock() {
 		return nil, errAuditBusy
 	}
@@ -297,7 +301,15 @@ func inspectWithPlayer(address, key, serial, digest string) (any, error) {
 			return nil, errors.New("Baseline changed; reload first")
 		}
 		g = p.Golden
-		if digest != "" {
+		if digest != "" && id != "" {
+			if g.Bundle[id] == "" {
+				return nil, errors.New("App not pinned")
+			}
+			g.Bundle[id] = digest
+			if id == "gander-launcher" {
+				g.Launcher = digest
+			}
+		} else if digest != "" {
 			g.Digest = digest
 		}
 		ids = append(ids, g.Tiles...)

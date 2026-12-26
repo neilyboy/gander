@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/gander .
 
 FROM debian:trixie-slim
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb ca-certificates tzdata python3 python3-pil fonts-roboto-unhinted \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb apksigner default-jre-headless ca-certificates tzdata python3 python3-pil fonts-roboto-unhinted \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data \
     && groupadd --system --gid 10001 gander \
