@@ -19,14 +19,15 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
-	Address  string            `json:"address"`
-	Theme    *slateTheme       `json:"theme,omitempty"`
-	Tiles    []string          `json:"tiles,omitempty"` // catalog ids, or "pkg:<package>" for an app already on the box
-	Names    map[string]string `json:"names,omitempty"` // optional home row names, by tile
-	VPN      *setupVPN         `json:"vpn,omitempty"`
-	ChanMesh *setupLiveTV      `json:"chanmesh,omitempty"`
-	Silo     *setupSilo        `json:"silo,omitempty"`
-	Reboot   bool              `json:"reboot"`
+	PlayerOnly *sceneUpdate      `json:"playerOnly,omitempty"`
+	Address    string            `json:"address"`
+	Theme      *slateTheme       `json:"theme,omitempty"`
+	Tiles      []string          `json:"tiles,omitempty"` // catalog ids, or "pkg:<package>" for an app already on the box
+	Names      map[string]string `json:"names,omitempty"` // optional home row names, by tile
+	VPN        *setupVPN         `json:"vpn,omitempty"`
+	ChanMesh   *setupLiveTV      `json:"chanmesh,omitempty"`
+	Silo       *setupSilo        `json:"silo,omitempty"`
+	Reboot     bool              `json:"reboot"`
 }
 
 type setupVPN struct {
@@ -102,6 +103,9 @@ func updateSetup(serial string, fn func(*savedSetup)) error {
 func (r setupRequest) check() error {
 	if strings.TrimSpace(r.Address) == "" {
 		return errors.New("pick a box")
+	}
+	if r.PlayerOnly != nil && (!r.PlayerOnly.Theme.valid() || r.Theme != nil || len(r.Tiles) > 0 || len(r.Names) > 0 || r.VPN != nil || r.ChanMesh != nil || r.Silo != nil || r.Reboot) {
+		return errors.New("player-only updates must be separate from box setup")
 	}
 	if r.Theme != nil {
 		if !r.Theme.valid() {
@@ -281,6 +285,9 @@ func runSetup(r setupRequest, log logger) error {
 	}
 	bench.Lock()
 	defer bench.Unlock()
+	if r.PlayerOnly != nil {
+		return updateScenePlayer(r.Address, *r.PlayerOnly, log)
+	}
 	log("==> Connecting to %s", normalizeTarget(r.Address))
 	a, err := connect(r.Address, func(m string) { log("  %s", m) })
 	if err != nil {
@@ -295,6 +302,11 @@ func runSetup(r setupRequest, log logger) error {
 	}
 	if !info.SetupDone {
 		return errors.New("finish the box's on-screen setup first")
+	}
+	if media, e := a.sh("dumpsys", "media_session"); e != nil || strings.TrimSpace(media) == "" || strings.Contains(media, "Permission Denial") {
+		return errors.New("cannot confirm this box is idle; setup was not started")
+	} else if activeMedia.MatchString(media) {
+		return errors.New("media is playing or loading; stop playback before deploying")
 	}
 	if err := rememberInspectedBox(info); err != nil {
 		return err
@@ -367,6 +379,14 @@ func runSetup(r setupRequest, log logger) error {
 			fail("live TV", err)
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
+			if r.Theme == nil {
+				setupMu.Lock()
+				previous := readSetups()[setupKey(info.Serial)].Theme
+				setupMu.Unlock()
+				if previous != nil {
+					syncScene(a, *previous, log)
+				}
+			}
 		}
 	}
 
@@ -377,11 +397,7 @@ func runSetup(r setupRequest, log logger) error {
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { t := *r.Theme; s.Theme, s.Tiles, s.Names = &t, r.Tiles, r.Names })
 			if ok, _ := packageInstalledForUser(a, "tv.vanilla.live"); ok {
-				if err := sendPlayerStyle(a, "Slate", r.Theme.playerAccent(), false); err != nil {
-					log("  ! Live TV keeps its own colours: this TumbleTV build has no Slate look yet")
-				} else {
-					log("  + Live TV colours match the home screen")
-				}
+				syncScene(a, *r.Theme, log)
 			}
 		}
 	}
@@ -691,6 +707,7 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	registerTemplates(m)
 	m.HandleFunc("POST /api/setup/silo-status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var req struct{ Address string }

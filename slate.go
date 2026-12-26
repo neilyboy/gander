@@ -50,9 +50,99 @@ func (t slateTheme) valid() bool {
 // playerAccent is the TumbleTV highlight that matches each tone.
 func (t slateTheme) playerAccent() string {
 	if t.Tone == "color" {
-		return "#FFFFFF"
+		if tint := map[string]string{"ridge": "#B5D6F2", "shore": "#88DED8", "valley": "#BEDDA2", "sienna": "#FFBC91", "orbit": "#CABBFF", "boreal": "#91E5BC"}[t.Scene]; tint != "" {
+			return tint
+		}
+	}
+	if t.Tone == "light" {
+		return "#DAE4F1"
 	}
 	return "#F1F2F4"
+}
+
+func (t slateTheme) sceneCommand() string {
+	if !t.valid() {
+		return ""
+	}
+	return strings.Join([]string{t.Scene, t.Tone, t.Shape, t.Size, t.Clock}, ":")
+}
+
+type sceneUpdate struct {
+	Theme   slateTheme `json:"theme"`
+	Preview bool       `json:"preview"`
+}
+
+// Never provision accounts, replace the launcher, or reboot for a player update.
+func updateScenePlayer(address string, req sceneUpdate, log logger) error {
+	box, ok := boxByID(normalizeTarget(address))
+	if !ok || normalizedSerial(box.Serial) == "" || !req.Theme.valid() {
+		return errors.New("choose a verified household TV and a valid scene")
+	}
+	app, ok := catalogAppByID("tumbletv")
+	if !ok || !app.Enabled || app.PackageName != "tv.vanilla.live" || !strings.EqualFold(app.Repo, "neilyboy/tumbletv") || app.DirectURL != "" {
+		return errors.New("check the managed TumbleTV catalog entry")
+	}
+	a, err := connect(box.Address, func(string) {})
+	if err != nil || adbDeviceSerial(a) != box.Serial {
+		return errors.New("TV identity not confirmed")
+	}
+	if hold := localHold(a, app.PackageName); hold != "" {
+		return errors.New(hold)
+	}
+	if hold := roomHold(loadState(), box); hold != "" {
+		return errors.New(hold)
+	}
+	if req.Preview {
+		rel, e := latestGitHubRelease(app.Repo, true)
+		if e != nil {
+			return e
+		}
+		abi, _ := a.sh("getprop", "ro.product.cpu.abi")
+		asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
+		if asset == nil {
+			return errors.New("preview has no compatible APK")
+		}
+		path, e := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
+		if e != nil {
+			return e
+		}
+		build, e := inspectBuild(path)
+		if e != nil || build.Package != app.PackageName {
+			return errors.New("preview package did not match")
+		}
+		log("  TumbleTV %s: checking current APK, backup and idle state", rel.Tag)
+		outcome, msg := independentUpdate(box, build, "")
+		if outcome != "done" {
+			return errors.New(msg)
+		}
+		log("  + %s", msg)
+	}
+	if adbDeviceSerial(a) != box.Serial {
+		return errors.New("TV identity changed")
+	}
+	if !syncScene(a, req.Theme, log) {
+		return warningErr("full scene not acknowledged by player")
+	}
+	return nil
+}
+
+func syncScene(a ADB, t slateTheme, log logger) bool {
+	code := t.sceneCommand()
+	if code == "" {
+		log("  ! Invalid saved scene; player left alone")
+		return false
+	}
+	out, err := a.sh("am", "broadcast", "--user", "0", "-a", "tv.vanilla.live.HOME_STYLE", "-n", "tv.vanilla.live/.HomeStyleReceiver", "--es", "palette", "slate", "--es", "rgb", t.playerAccent()[1:], "--es", "sceneStyle", code)
+	switch {
+	case err == nil && strings.Contains(out, `result=1, data="GANDER_SCENE_OK"`):
+		log("  + Live TV matched %s, %s, %s, %s, clock %s", t.Scene, t.Tone, t.Shape, t.Size, t.Clock)
+		return true
+	case err == nil && strings.Contains(out, `result=1, data="GANDER_STYLE_OK"`):
+		log("  + Live TV matched the palette only. Use the scene-compatible preview for the full look.")
+	default:
+		log("  ! Player style not confirmed. Check the installed TumbleTV version.")
+	}
+	return false
 }
 
 func slateDir() (string, error) {

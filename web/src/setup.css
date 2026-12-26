@@ -2,6 +2,13 @@
 .setup .card{margin:0 0 18px;min-width:0}
 .setup h2{display:flex;align-items:center;gap:8px;margin:0}
 .setup h3{font-size:14px;margin:20px 0 8px}
+.profileShelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:9px;margin-bottom:12px}
+.profileShelf button{justify-content:flex-start;gap:10px;text-align:left;min-width:0;padding:9px}
+.profileShelf img{width:64px;aspect-ratio:1.5;object-fit:cover;border-radius:7px}
+.profileShelf span{display:grid;gap:4px;overflow-wrap:anywhere;white-space:normal}
+.profileShelf small{color:var(--muted);line-height:1.35;font-size:12px}
+.profileShelf button[aria-pressed=true]{outline:2px solid var(--accent)}
+.profileShelf+.buttonrow input{flex:1;min-width:130px;width:auto}
 .setup label.head{margin:0 0 10px}
 .setup label.check{align-items:flex-start}
 .setup label.check input{margin-top:3px}

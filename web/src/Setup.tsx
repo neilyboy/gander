@@ -8,6 +8,7 @@ type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;cha
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
+type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean}
 
 const builtIn:Record<string,string>={tumbletv:'Live TV',tiviate:'Live TV',electriceel:'YouTube',silo:'Silo'}
 const glyphs=['tumbletv','tiviate','electriceel','silo','jellyfin','cannoli']
@@ -55,6 +56,11 @@ export function SiloApproval({address,target,api,watchUntil=0}:{address:string;t
 
 export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{boxes:Box[];catalog:App[]};selected:string;api:(path:string,body?:any)=>Promise<any>;runOp:(path:string,body:any)=>Promise<void>;notify:(s:string)=>void;openTab:(t:string)=>void}){
  const [opts,setOpts]=useState<Options>()
+ const [profiles,setProfiles]=useState<BoxTemplate[]>([])
+ const [draft,setDraft]=useState('')
+ const [applied,setApplied]=useState('')
+ const [sharedOK,setSharedOK]=useState(false)
+ useEffect(()=>{api('/api/setup/profiles').then(setProfiles).catch(e=>notify(e.message))},[])
  const [address,setAddress]=useState(selected||'')
  const [other,setOther]=useState('')
  const [look,setLook]=useState(true)
@@ -80,8 +86,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
+  setDraft('');setApplied('');setSharedOK(false)
   setFocus(0);setLook(true);setReboot(true)
-  setLive(true);setUser('');setPreview(false);setRoute('home');setLockdown(false)
+  setLive(true);setUser(state.boxes.find(b=>(b.address||b.id)===target)?.chanmeshUser||'');setPreview(false);setRoute('home');setLockdown(false)
   setSilo(false);setSiloUrl('');setVpn(false)
   if(opts)setTheme(opts.defaults)
   setTiles([{id:'tumbletv',name:'Live TV'},{id:'electriceel',name:'YouTube'}])
@@ -94,6 +101,30 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  },[target,saved?.updatedAt])
  const catalog=useMemo(()=>state.catalog.filter(a=>a.enabled&&a.packageName&&!['launcher','utility'].includes(a.kind)),[state.catalog])
  function nameOf(id:string){return builtIn[id]||state.catalog.find(a=>a.id===id)?.name||found.find(a=>a.id===id)?.name||id.replace(/^pkg:/,'')}
+ function useProfile(p:BoxTemplate){
+  if(!target||!opts)return
+  setApplied(p.name);setDraft(p.name);setFocus(0);setSharedOK(false)
+  setLook(!!p.theme);setTheme(p.theme||opts.defaults)
+  setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
+  setVpn(!!p.vpn);setRoute(p.vpn?.route||'home');setLockdown(!!p.vpn?.lockdown)
+  setLive(p.live);setPreview(p.preview);setSilo(p.silo);setReboot(p.reboot)
+  notify('Profile loaded for review. Nothing sent to the TV.')
+ }
+ async function saveProfile(remove=false){
+  const name=draft.trim()
+  if(!name)return
+  const exists=profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())
+  if((remove||exists)&&!confirm((remove?'Remove':'Replace')+' profile “'+name+'”? This does not change any TV.'))return
+  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot}
+  if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
+  if(vpn)profile.vpn={route,lockdown:route==='all'&&lockdown}
+  setBusy(true)
+  try{
+   setProfiles(await api('/api/setup/profiles',{action:remove?'remove':exists?'replace':'create',profile:remove?{name}:profile}))
+   if(remove){setDraft('');if(applied===name)setApplied('')}
+   notify(remove?'Profile removed':'Profile saved on this Gander server')
+  }catch(e){notify((e as Error).message)}finally{setBusy(false)}
+ }
  const choices:Tile[]=[...catalog.map(a=>({id:a.id,name:builtIn[a.id]||a.name,label:a.name})),...found].filter(c=>!tiles.some(t=>t.id===c.id))
  const add=(t:Tile)=>tiles.length<12&&setTiles([...tiles,t])
  const drop=(i:number)=>{setTiles(tiles.filter((_,n)=>n!==i));setFocus(0)}
@@ -112,6 +143,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  }
  const problems:string[]=[]
  if(!target)problems.push('Pick a box.')
+ if(applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
  if(vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
@@ -145,6 +177,17 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <label>Which box<select value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
      {address==='other'&&<label>Its address on this network<input value={other} onChange={e=>setOther(e.target.value)} placeholder="192.168.1.50"/><small>Switch on network debugging on the box first. It joins the fleet when you deploy.</small></label>}
      {saved?.updatedAt&&<p className="muted">Last set up {new Date(saved.updatedAt).toLocaleString()}. The choices from that setup are loaded.</p>}
+     <h3>Deployment profiles</h3>
+     <p className="muted">Pick a box, then load a profile to review and adjust it. Accounts, Silo addresses and VPN peers stay with each box.</p>
+     <div className="profileShelf">{profiles.map(p=><button type="button" key={p.name} aria-pressed={applied===p.name} disabled={!target||!opts||busy} onClick={()=>useProfile(p)}>
+       {p.theme&&<img src={'/slate/'+p.theme.scene+'.jpg'} alt=""/>}
+       <span><b>{p.name}</b><small>{[p.theme&&title(p.theme.scene)+' · '+p.tiles?.length+' apps',p.vpn&&'VPN',p.live&&'Live TV',p.silo&&'Silo'].filter(Boolean).join(' · ')}</small></span>
+     </button>)}</div>
+     <div className="buttonrow"><input aria-label="Deployment profile name" maxLength={48} placeholder="Name these settings" value={draft} onChange={e=>setDraft(e.target.value)}/>
+      <button type="button" disabled={busy||!draft.trim()||!anything} onClick={()=>saveProfile()}>Save profile</button>
+      {profiles.some(p=>p.name===draft.trim())&&<button type="button" className="link danger" disabled={busy} onClick={()=>saveProfile(true)}>Remove</button>}
+     </div>
+     <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
     <section className="card">
      <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
@@ -191,7 +234,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      {live&&<>
       {opts&&!opts.chanmeshReady&&<p className="warnline">ChanMesh sign-in is off. <button type="button" className="link" onClick={()=>openTab('integrations')}>Set it up under Integrations</button></p>}
       <label>Login for this box<input value={user} onChange={e=>setUser(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,'-'))} placeholder="blank uses the shared household login"/><small>A login of its own lets you limit or switch off just this box in ChanMesh.</small></label>
-      <label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Needed for the matching Slate colours until they reach a stable release.</small></span></label>
+      {applied&&!user.trim()&&<label className="check"><input type="checkbox" checked={sharedOK} onChange={e=>setSharedOK(e.target.checked)}/>Use the household login on this box</label>}
+      <label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Includes scene art, matching navigation and clock placement. Older versions may only match colours.</small></span></label>
+      {look&&saved&&<><button type="button" disabled={busy||!target} onClick={()=>runOp('/api/setup/deploy',{address:target,playerOnly:{theme,preview}})}>{preview?'Update preview & match scene':'Match player scene only'}</button>
+      <small>Existing TumbleTV installs only. Leaves sign-in, launcher, VPN and Silo untouched. No restart.</small></>}
      </>}
     </section>
     <section className="card">
@@ -207,6 +253,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
     <section className="card deployCard">
      <h2>Deploy</h2>
+     {applied&&<p className="muted">Starting from {applied}. Changes apply only to the selected TV.</p>}
      <ul className="plan">
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
