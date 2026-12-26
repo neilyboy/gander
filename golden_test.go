@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+func TestMatchWindowAndPackages(t *testing.T) {
+	h := strings.Repeat("b", 64)
+	g := goldenSpec{Launcher: h, Tiles: []string{"tumbletv", "silo"}, Bundle: map[string]string{"gander-launcher": h}}
+	if validBundle(g) {
+		t.Fatal("missing optional install")
+	}
+	g.Bundle["silo"] = h
+	if !validBundle(g) {
+		t.Fatal("missing valid bundle")
+	}
+	g.Bundle["other"] = h
+	if validBundle(g) {
+		t.Fatal("unapproved package")
+	}
+	now := time.Now()
+	j := fleetJob{MatchHome: true, Interrupt: true, Start: now}
+	if !interruptionAllowed(j, jobTarget{Attempts: 1}, now) || interruptionAllowed(j, jobTarget{Attempts: 2}, now) || interruptionAllowed(j, jobTarget{Attempts: 1}, now.Add(30*time.Minute)) {
+		t.Fatal("maintenance scope")
+	}
+}
+
 func TestGoldenSnapshot(t *testing.T) {
 	p, s, _ := samplePlan(t)
 	digest := strings.Repeat("a", 64)

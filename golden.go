@@ -13,6 +13,7 @@ import (
 
 // A frozen, non-secret snapshot, not a copy of the source TV's setup record.
 type goldenSpec struct {
+	Bundle                           map[string]string `json:",omitempty"`
 	Key, Reference, Digest, Launcher string
 	Version                          int64
 	Theme                            slateTheme
@@ -20,9 +21,10 @@ type goldenSpec struct {
 	Names                            map[string]string
 }
 type goldenRequest struct {
-	Address, Key    string
-	Revision        int64
-	Boxes, HomeRows []string
+	MatchHome, CleanExtras, Interrupt bool
+	Address, Key                      string
+	Revision                          int64
+	Boxes, HomeRows                   []string
 }
 
 func goldenSource(box BoxRecord) (goldenSpec, error) {
@@ -83,7 +85,11 @@ func goldenSource(box BoxRecord) (goldenSpec, error) {
 	if err = retainAPK(build); err != nil {
 		return g, err
 	}
-	return goldenSpec{Key: randHex(16), Reference: box.ID, Digest: digest, Launcher: launcher, Version: build.Version, Theme: *saved.Theme, Tiles: saved.Tiles, Names: saved.Names}, nil
+	g = goldenSpec{Key: randHex(16), Reference: box.ID, Digest: digest, Launcher: launcher, Version: build.Version, Theme: *saved.Theme, Tiles: saved.Tiles, Names: saved.Names}
+	if localHold(a, app.PackageName) == "" {
+		g.Bundle = captureBundle(a, box, g)
+	}
+	return g, nil
 }
 
 func goldenPlan(p *planState, r goldenRequest, s AppState, now time.Time) (fleetJob, error) {
@@ -104,7 +110,14 @@ func goldenPlan(p *planState, r goldenRequest, s AppState, now time.Time) (fleet
 		return j, err
 	}
 	j.Golden = g
+	if (r.CleanExtras || r.Interrupt) && !r.MatchHome || r.MatchHome && (len(r.HomeRows) > 0 || !validBundle(*g)) {
+		return fleetJob{}, errors.New("capture a compatible home bundle before matching TVs")
+	}
+	j.MatchHome, j.CleanExtras, j.Interrupt = r.MatchHome, r.CleanExtras, r.Interrupt
 	j.Title = fmt.Sprintf("Household · %s · TumbleTV %d", g.Theme.Scene, g.Version)
+	if j.MatchHome {
+		j.Title += " · Apps + home"
+	}
 	for i := range j.Targets {
 		j.Targets[i].HomeRow = slices.Contains(r.HomeRows, j.Targets[i].ID)
 	}
@@ -220,6 +233,9 @@ func executeGolden(j fleetJob, t jobTarget, box BoxRecord, build stagedBuild) (s
 	}
 	if installedVersionCode(a, build.Package) > g.Version {
 		return "failed", "Newer player installed; downgrade blocked"
+	}
+	if j.MatchHome {
+		return matchHousehold(a, j, t, box, build)
 	}
 	if t.HomeRow {
 		_, hash := apkOnTV(a, homeLauncher().PackageName)

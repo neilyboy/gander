@@ -171,6 +171,9 @@ func reviewedExtras(list, reviewed []string) bool {
 	return true
 }
 func cleanupSetup(a ADB, b BoxRecord, ids, reviewed []string, log logger) error {
+	return cleanupWithPolicy(a, b, ids, reviewed, log, false)
+}
+func cleanupWithPolicy(a ADB, b BoxRecord, ids, reviewed []string, log logger, maintenance bool) error {
 	check := func() error {
 		current, err := householdRecord(b.Address)
 		if err != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
@@ -179,8 +182,10 @@ func cleanupSetup(a ADB, b BoxRecord, ids, reviewed []string, log logger) error 
 		if hold := localHold(a, "tv.vanilla.live"); hold != "" {
 			return errors.New(hold)
 		}
-		if hold := roomHold(loadState(), current); hold != "" {
-			return errors.New(hold)
+		if !maintenance {
+			if hold := roomHold(loadState(), current); hold != "" {
+				return errors.New(hold)
+			}
 		}
 		if pkg := homeLauncher().PackageName; pkg == "" || foregroundPackage(a) != pkg || !managedHomeRoute(a, resolvedHomePackage(a), pkg) {
 			return errors.New("return to the managed home screen before cleanup")

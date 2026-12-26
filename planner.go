@@ -24,6 +24,7 @@ type planState struct {
 	Jobs     []fleetJob
 }
 type fleetJob struct {
+	MatchHome, CleanExtras, Interrupt        bool
 	Golden                                   *goldenSpec `json:",omitempty"`
 	Independent                              bool
 	ID, Mode, Title, Digest, Catalog, Status string
