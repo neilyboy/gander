@@ -4,6 +4,10 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+**TumbleTV release pilot** checks the public upstream release-candidate channel when enabled in this browser, on opening Box setup and hourly while open. Start pilot downloads the reviewed asset, checks GitHub's SHA-256, Android package and newer version, and queues the reference TV first. Installation is in place, with playback checks and a verified backup of the prior APK. Android can refuse downgrades; this is not an automatic rollback or an account backup.
+
+Test the reference TV yourself before choosing **Fleet plans → History → Approve remaining boxes**. Approval repeats the reference inspection. The original baseline stays pinned until every target passes. During the pilot an ordinary baseline comparison may flag the newer player. Cancel stops pending work without undoing completed installs. Only a successful full rollout advances the player pin and starts a new baseline history.
+
 Under **Box setup → Household baseline → Automatic checks**, enable read-only checks to run now and every 12 hours from completion. This is off by default. The controller runs without a browser, skips recipient records, checks identity before and after inventory, and defers to busy setup or rollout tasks. Unreachable or unverified rooms are not repair candidates. No automatic repairs, account checks, wake commands or stream tests. Layout comparisons use saved settings, not the live screen.
 
 Expand the latest timestamp for changes by room. The private data directory holds up to 28 scheduled results in household-checks.json. Pausing keeps history. Replacing the baseline starts a separate comparison window and replaces the old history on the next save. Manual checks do not change the schedule.

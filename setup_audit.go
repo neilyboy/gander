@@ -262,6 +262,10 @@ func registerAudit(m *http.ServeMux) {
 var errAuditBusy = errors.New("Setup busy; check again later")
 
 func inspectHousehold(address, key string) (any, error) {
+	return inspectWithPlayer(address, key, "", "")
+}
+
+func inspectWithPlayer(address, key, serial, digest string) (any, error) {
 	if !bench.TryLock() {
 		return nil, errAuditBusy
 	}
@@ -269,6 +273,9 @@ func inspectHousehold(address, key string) (any, error) {
 	b, err := householdRecord(address)
 	if err != nil {
 		return nil, err
+	}
+	if serial != "" && serial != b.Serial {
+		return nil, errors.New("Identity changed")
 	}
 	a := ADB{path: findADB(), target: normalizeTarget(b.Address)}
 	if a.path == "" {
@@ -290,6 +297,9 @@ func inspectHousehold(address, key string) (any, error) {
 			return nil, errors.New("Baseline changed; reload first")
 		}
 		g = p.Golden
+		if digest != "" {
+			g.Digest = digest
+		}
 		ids = append(ids, g.Tiles...)
 	}
 	report, _, err := auditPackages(a, keptPackages(ids))

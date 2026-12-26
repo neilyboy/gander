@@ -24,7 +24,8 @@ type planState struct {
 	Jobs     []fleetJob
 }
 type fleetJob struct {
-	RetireLegacy                             bool `json:",omitempty"`
+	PilotKey                                 string `json:",omitempty"`
+	RetireLegacy                             bool   `json:",omitempty"`
 	MatchHome, CleanExtras, Interrupt        bool
 	Golden                                   *goldenSpec `json:",omitempty"`
 	Independent                              bool
@@ -276,6 +277,7 @@ func meshChecks(s AppState) (map[string]meshStatus, error) {
 	return confirmed, nil
 }
 func registerPlanner(mux *http.ServeMux) {
+	registerPilot(mux)
 	registerGolden(mux)
 	mux.HandleFunc("GET /api/plans", func(w http.ResponseWriter, r *http.Request) {
 		ledgerMu.Lock()
@@ -321,6 +323,12 @@ func registerPlanner(mux *http.ServeMux) {
 		if err := decodeBody(r, &req); err != nil {
 			writeErr(w, err)
 			return
+		}
+		if req.Action == "approve" {
+			if err := recheckPilot(req.ID); err != nil {
+				writeErr(w, err)
+				return
+			}
 		}
 		if req.Action == "retain" {
 			if err := saveBuild(req.Token); err != nil {
@@ -390,6 +398,9 @@ func registerPlanner(mux *http.ServeMux) {
 					if req.Action == "cancel" {
 						j.Status = "cancelled"
 					} else if j.Status == "review" {
+						if j.PilotKey != "" && (p.Golden == nil || p.Golden.Key != j.PilotKey || len(j.Targets) < 2 || j.Targets[0].ID != p.Golden.Reference || j.Targets[0].State != "done") {
+							return errors.New("Pilot baseline changed; cancel and review")
+						}
 						j.Status = "queued"
 						j.Canary = false
 					} else {
@@ -547,6 +558,7 @@ func plannerStep(now time.Time) {
 		for n := range p.Jobs {
 			if p.Jobs[n].ID == j.ID {
 				complete(&p.Jobs[n], i, state, note, time.Now())
+				promotePlayer(p, p.Jobs[n])
 				return nil
 			}
 		}
@@ -578,6 +590,9 @@ func executeTarget(j fleetJob, t jobTarget, b stagedBuild) (string, string) {
 			}
 			if j.Golden != nil {
 				return executeGolden(j, t, box, b)
+			}
+			if j.PilotKey != "" {
+				return runPlayerPilot(j, box, b)
 			}
 			return independentUpdate(box, b, j.ID)
 		}

@@ -164,6 +164,9 @@ func registerGolden(m *http.ServeMux) {
 				return
 			}
 			err = editLedger(func(p *planState) error {
+				if activePilot(*p) != nil {
+					return errors.New("Complete or cancel the player pilot before changing the baseline")
+				}
 				if (p.Golden == nil && req.Key != "") || (p.Golden != nil && req.Key != p.Golden.Key) || p.Builds[g.Digest].Digest != g.Digest {
 					return errors.New("library changed; reload first")
 				}

@@ -37,6 +37,38 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [legacy,setLegacy]=useState(false)
  function resetMode(){setMatch(false);setClean(false);setInterrupt(false);setLegacy(false);setRows([])}
  const [busy,setBusy]=useState(false)
+ const [release,setRelease]=useState<{Tag:string;Digest:string}>()
+ const [watch,setWatch]=useState(()=>localStorage.getItem('watchPlayer')==='yes')
+ const [releaseError,setReleaseError]=useState('')
+ const [pilotStarted,setPilotStarted]=useState(false)
+ const [pilot,setPilot]=useState<{Title:string;Status:string;Note:string}|null>()
+ useEffect(()=>{
+  if(!base)return
+  let current=true
+  const refresh=()=>api('/api/player-pilot').then(p=>{if(current)setPilot(p)}).catch(()=>{})
+  refresh()
+  const timer=window.setInterval(refresh,15000)
+  return ()=>{current=false;clearInterval(timer)}
+ },[base?.Key,pilotStarted])
+ useEffect(()=>{
+  setRelease(undefined);setPilotStarted(false);setReleaseError('')
+  if(!base||!watch)return
+  let current=true
+  const check=()=>api('/api/player-candidate',{Action:'check',Key:base.Key}).then(r=>{
+   if(current){setRelease(r);setReleaseError('')}
+  }).catch(e=>{if(current)setReleaseError(e.message)})
+  check()
+  const timer=window.setInterval(check,3600000)
+  return ()=>{current=false;clearInterval(timer)}
+ },[watch,base?.Key])
+ async function startPilot(){
+  if(!base||!release||busy||scanning)return
+  setBusy(true);setReleaseError('')
+  try{
+   await api('/api/player-candidate',{Action:'pilot',Key:base.Key,Digest:release.Digest,Revision:revision,Boxes:[base.Reference,...rooms.map(b=>b.id)]})
+   setPilotStarted(true)
+  }catch(e){setReleaseError((e as Error).message)}finally{setBusy(false)}
+ }
  const [error,fail]=useState('')
  const [sent,queued]=useState(false)
  const [checks,setChecks]=useState<Result[]>([])
@@ -117,8 +149,24 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
    <details><summary>SHA-256</summary><code>{base.Digest}</code></details></div>}
   {!review&&<div className="buttonrow">
   {base&&<button className="primary" disabled={busy||scanning||!boxes.length} onClick={verify}>{scanning?'Checking '+Math.min(checks.length+1,boxes.length)+' of '+boxes.length:'Verify household'}</button>}
-  <button disabled={!source||busy||scanning||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
+  <button disabled={!source||busy||scanning||!!pilot||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
   {!source&&<small>Select a previously configured box to capture its baseline.</small>}</div>}
+  {base&&!review&&<div className="verification">
+   <div className="checkHead"><b>TumbleTV release pilot</b><a href="#plans/history">Fleet history</a></div>
+   <label className="check"><input type="checkbox" checked={watch} disabled={busy} onChange={e=>{localStorage.setItem('watchPlayer',e.target.checked?'yes':'no');setWatch(e.target.checked)}}/>Check GitHub for release candidates</label>
+   <small>Checks on opening Box setup and hourly while open in this browser. No automatic installs.</small>
+   {releaseError&&<p role="alert">{releaseError}</p>}
+   {pilot&&<p role="status"><b>{pilot.Title}</b> · {pilot.Status==='review'?'Awaiting approval in Fleet history':pilot.Status}<small>{pilot.Note}</small></p>}
+   {!pilot&&watch&&release&&<><b>{release.Tag} · {release.Digest===base.Digest?'Matches baseline':'Different build'}</b>
+    <details><summary>Release SHA-256</summary><code style={{overflowWrap:'anywhere'}}>{release.Digest}</code></details>
+    {release.Digest!==base.Digest&&rooms.length>0&&!pilotStarted&&<>
+     <p>Update {name(base.Reference)} when idle. Keep the current APK and verify the new installation. The other {rooms.length} TVs wait for approval in Fleet history.</p>
+     <details><summary>Review remaining TVs</summary><p>{rooms.map(b=>name(b.id)).join(' · ')}</p></details>
+     <button className="primary" disabled={busy||scanning} onClick={startPilot}>{busy?'Working…':'Start pilot on '+name(base.Reference)}</button>
+    </>}
+   </>}
+   {pilotStarted&&!pilot&&<p role="status">Pilot submitted. Check Fleet history for results and approval.</p>}
+  </div>}
   {base&&!review&&historyError&&<p role="alert">Scheduled history unavailable. Reload to check the baseline.</p>}
   {base&&!review&&schedule&&<div className="verification">
    <div className="checkHead"><b>Automatic checks</b><button disabled={saving||busy} onClick={toggle}>{schedule.Enabled?'Pause checks':'Enable checks'}</button></div>
