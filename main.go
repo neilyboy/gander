@@ -31,6 +31,7 @@ func main() {
 	resetPassword := flag.Bool("reset-password", false, "forget the console password")
 	checkMesh := flag.Bool("check-playback", false, "read-only ChanMesh connectivity and mapping check")
 	importPlayer := flag.String("import-player", "", "offline only: register an existing TumbleTV library APK by its SHA-256 digest")
+	setupFile := flag.String("setup", "", "offline only: apply a box setup described in a JSON file, then exit")
 	flag.Parse()
 
 	if dataDir == "" {
@@ -62,6 +63,17 @@ func main() {
 			log.Fatal("could not register build")
 		}
 		fmt.Println("Registered verified player build", b.Version)
+		return
+	}
+	if *setupFile != "" {
+		raw, err := os.ReadFile(*setupFile)
+		var req setupRequest
+		if err != nil || json.Unmarshal(raw, &req) != nil {
+			log.Fatal("could not read the setup file")
+		}
+		if err := runSetup(req, func(format string, args ...any) { fmt.Printf(format+"\n", args...) }); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if *checkMesh {

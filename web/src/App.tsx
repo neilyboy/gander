@@ -1,7 +1,8 @@
 import Remote from './Remote'
+import Setup from './Setup'
 import Workspace,{meshOrigin} from './Workspace'
 import Studio,{Design} from './Studio'
-import {Palette} from 'lucide-react'
+import {Palette,Rocket} from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Monitor, Send, Package, Boxes, Folder, Cable, History, ShieldCheck, Bird, UploadCloud, Sun, Moon, LogOut } from 'lucide-react';
 import {LayoutDashboard,CalendarClock,RefreshCw,ChevronRight,Radio,Activity,Search,SlidersHorizontal,CheckCircle2,TriangleAlert,Clock3,Info} from 'lucide-react';
@@ -63,11 +64,12 @@ function cx(...parts: Array<string | false | undefined>) { return parts.filter(B
 const tabs = [
   ['overview','Overview'],
   ['home','Gander Home'],
+  ['setup','Box setup'],
   ['remote','Remote Boxes'],
   ['family','Friends & Family'],
   ['fleet', 'Fleet'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
-const icons = [LayoutDashboard,Palette,Radio,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
+const icons = [LayoutDashboard,Palette,Rocket,Radio,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
 type Tab = typeof tabs[number][0];
 const tabFromURL=():Tab=>tabs.find(([key])=>key===location.hash.slice(1).split('/')[0])?.[0]||'overview'
 const planPages:Record<string,string>={'#plans/history':'History','#plans/sync':'TV sync','#plans/library':'APK library','#plans/profiles':'Profiles'}
@@ -167,6 +169,7 @@ export default function App() {
       {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
       {tab==='home'&&<Studio remote={remotePreview} exit={()=>previewRemote(undefined)} key={String(remotePreview)} catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
       {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
+      {tab==='setup'&&<Setup state={state} selected={selected} api={api} runOp={runOp} notify={notify} openTab={t=>setTab(t as Tab)}/>}
       {tab==='remote'&&<Remote preview={silo=>{previewRemote(silo);setTab('home')}} api={api}/>}
       {tab==='family'&&<FamilySetup state={state} runOp={runOp} design={design}/>}
       {tab==='plans'&&<Plans initial={targets} state={state} selected={selected} notify={notify}/>}
@@ -665,6 +668,17 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
   const [extensionsText, setExtensionsText] = useState('');
   const [searchDirsText, setSearchDirsText] = useState('');
   useEffect(() => { api<ChanMeshSettings>('/api/settings/chanmesh').then(setCm).catch(() => { }); }, []);
+  const [vpn, setVpn] = useState<{ url?: string; password?: string; homeHosts?: string; saved?: boolean }>({});
+  useEffect(() => { api('/api/settings/vpn').then(setVpn).catch(() => { }); }, []);
+  async function saveVpn(thenTest: boolean) {
+    try {
+      await api('/api/settings/vpn', { url: vpn.url || '', password: vpn.password || '', homeHosts: vpn.homeHosts || '' });
+      setVpn({ ...(await api('/api/settings/vpn')), password: '' });
+      if (!thenTest) return notify('VPN manager saved');
+      const r = await api<any>('/api/settings/vpn/test', {});
+      notify(`Connected. The VPN manager has ${r.peers} peer${r.peers === 1 ? '' : 's'}.`);
+    } catch (e) { notify((e as Error).message); }
+  }
   async function save() {
     try { await api('/api/settings/chanmesh', cm); notify('ChanMesh settings saved'); } catch (e) { notify((e as Error).message); }
   }
@@ -714,6 +728,14 @@ function IntegrationsPage({ state, loadState, notify }: { state: AppState; loadS
         <label>Shared device/login name<input value={cm.sharedDeviceName || ''} onChange={e => setCm({ ...cm, sharedDeviceName: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={!!cm.autoSync} onChange={e => setCm({ ...cm, autoSync: e.target.checked })} /> Automatically use ChanMesh credentials for IPTV player provisioning</label>
         <div className="buttonrow"><button className="primary" onClick={save}>Save</button><button onClick={test}>Test connection</button></div>
+      </div>
+      <div className="card">
+        <h2>VPN manager</h2>
+        <p className="muted">Optional. With a wg-easy server on your network, Box setup can create and revoke a WireGuard tunnel for each box by itself. The password is stored encrypted on this server and never shown again.</p>
+        <label>wg-easy address<input value={vpn.url || ''} onChange={e => setVpn({ ...vpn, url: e.target.value })} placeholder="http://192.168.1.10:51821" /></label>
+        <label>Password<input type="password" autoComplete="new-password" value={vpn.password || ''} onChange={e => setVpn({ ...vpn, password: e.target.value })} placeholder={vpn.saved ? 'leave blank to keep saved password' : ''} /></label>
+        <label>Other home addresses for the tunnel<input value={vpn.homeHosts || ''} onChange={e => setVpn({ ...vpn, homeHosts: e.target.value })} placeholder="192.168.1.20, 192.168.1.30" /><small>The ChanMesh server is always included. Add other private addresses a travelling box should reach.</small></label>
+        <div className="buttonrow"><button className="primary" onClick={() => saveVpn(false)}>Save</button><button onClick={() => saveVpn(true)}>Save and test</button></div>
       </div>
       <div className="card">
         <h2>Box device logins</h2>

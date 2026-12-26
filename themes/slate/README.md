@@ -26,3 +26,11 @@ What it produces:
 Requires Python 3 with Pillow, NumPy and OpenCV, `ffmpeg`, and the Roboto font. The output holds no account, network or device information.
 
 Glyphs are from Material Design Icons (see `glyphs/LICENSE`). The scenes are generated images.
+
+## Used by Box setup
+
+Gander's Box setup screen runs `slate.py` for you. The drifting wallpapers are
+large, so they are not in the repository: Gander downloads the one it needs
+from the `slate-wallpapers-1` release the first time and keeps it under
+`themes/slate/` in its data folder. Apps without a drawn glyph get their
+initials.

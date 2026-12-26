@@ -105,10 +105,12 @@ func (b BoxInfo) NameOrFallback() string {
 func registerAPI(mux *http.ServeMux) {
 	registerStudio(mux)
 	registerFamily(mux)
+	registerSetup(mux)
 	registerPlanner(mux)
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		s := loadState()
 		s.ChanMesh.Password = ""
+		s.VPN.Password = ""
 		for key, cred := range s.DeviceCredentials {
 			cred.Password = ""
 			s.DeviceCredentials[key] = cred

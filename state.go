@@ -74,6 +74,14 @@ type ChanMeshSettings struct {
 	AutoSync         bool   `json:"autoSync,omitempty"`
 }
 
+// VPNSettings points Gander at a wg-easy server so it can create one
+// revocable WireGuard peer per box. The password is encrypted at rest.
+type VPNSettings struct {
+	URL       string `json:"url,omitempty"`
+	Password  string `json:"password,omitempty"`
+	HomeHosts string `json:"homeHosts,omitempty"`
+}
+
 type DeviceCredential struct {
 	Username  string `json:"username"`
 	Server    string `json:"server,omitempty"`
@@ -86,6 +94,7 @@ type AppState struct {
 	Catalog           []CatalogApp                `json:"catalog"`
 	DesiredApps       []string                    `json:"desiredApps,omitempty"`
 	ChanMesh          ChanMeshSettings            `json:"chanmesh,omitempty"`
+	VPN               VPNSettings                 `json:"vpn,omitempty"`
 	DeviceCredentials map[string]DeviceCredential `json:"deviceCredentials,omitempty"`
 	ConfigAdapters    []ConfigAdapter             `json:"configAdapters"`
 	UpdatedAt         int64                       `json:"updatedAt,omitempty"`
@@ -95,6 +104,7 @@ type AppState struct {
 func seedCatalog() []CatalogApp {
 	return []CatalogApp{
 		{ID: "cannoli", Name: "Cannoli", Kind: "games", Repo: "CannoliHQ/cannoli", PackageName: "dev.cannoli.scorza", AssetMatch: "cannoli-", License: "GPL-3.0", Enabled: true, Notes: "Optional game frontend. Android 9+, ARM, 1.5 GiB free. Pair your controller and select a game folder on TV. No games included."},
+		{ID: "gander-launcher", Name: "QLauncher (Gander build)", Kind: "launcher", Repo: "neilyboy/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, SetupAutomation: "qlauncher", Notes: "QLauncher with one added setting that moves the clock to the left. Box setup prefers it. Signed with its own key, so it cannot replace an upstream build in place. Rebuild with tools/launcher/build.sh."},
 		{ID: "qlauncher", Name: "QLauncher", Kind: "launcher", Repo: "cygnusx-1-org/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, SetupAutomation: "qlauncher", Notes: "Validated safe Home override path; accessibility service avoids disabling stock setup/Home packages."},
 		{ID: "ltvlauncher", Name: "LTvLauncher", Kind: "launcher", Repo: "leanbitlab-org/LtvLauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "Minimal privacy-focused FLauncher fork with architecture-specific and universal APKs."},
 		{ID: "arclauncher", Name: "Arc Launcher", Kind: "launcher", Repo: "meddouribadis/arclauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "LTvLauncher fork with a modern grid, video/slideshow wallpapers, and OLED screensaver care."},
@@ -108,6 +118,7 @@ func seedCatalog() []CatalogApp {
 		{ID: "tellybox", Name: "Tellybox", Kind: "iptv", Repo: "Jonesyj83/tellybox", License: "Apache-2.0", Enabled: true, Notes: "Small FOSS Android TV IPTV player candidate with M3U/Xtream, XMLTV, recording, and multiview."},
 		{ID: "jellyfin", Name: "Jellyfin for Android TV", Kind: "media", Repo: "jellyfin/jellyfin-androidtv", PackageName: "org.jellyfin.androidtv", License: "GPL-2.0", Enabled: true, Notes: "Official open-source Jellyfin Android TV client."},
 		{ID: "tv-file-picker", Name: "TV File Picker", Kind: "utility", Repo: "mcalago/tv-file-picker", PackageName: "com.mcanalagoz.tvpicker", License: "GPL-3.0", Enabled: true, Notes: "Useful on boxes whose stock DocumentsUI/file picker is missing or broken."},
+		{ID: "wireguard", Name: "WireGuard", Kind: "utility", DirectURL: "https://download.wireguard.com/android-client/com.wireguard.android-1.0.20260315.apk", PackageName: "com.wireguard.android", License: "Apache-2.0", Homepage: "https://www.wireguard.com/install/", Enabled: true, Notes: "Official WireGuard client. Box setup imports a home tunnel into it and keeps it always on."},
 	}
 }
 
@@ -229,6 +240,7 @@ func loadStateLocked() AppState {
 	}
 	s = normalizeState(s)
 	s.ChanMesh.Password = decryptSecret(s.ChanMesh.Password)
+	s.VPN.Password = decryptSecret(s.VPN.Password)
 	for key, cred := range s.DeviceCredentials {
 		cred.Password = decryptSecret(cred.Password)
 		s.DeviceCredentials[key] = cred
@@ -246,6 +258,7 @@ func saveStateLocked(s AppState) error {
 	s = normalizeState(s)
 	s.UpdatedAt = time.Now().UnixMilli()
 	s.ChanMesh.Password = encryptSecret(s.ChanMesh.Password)
+	s.VPN.Password = encryptSecret(s.VPN.Password)
 	for key, cred := range s.DeviceCredentials {
 		cred.Password = encryptSecret(cred.Password)
 		s.DeviceCredentials[key] = cred

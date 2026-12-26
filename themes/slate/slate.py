@@ -10,11 +10,9 @@ Every option of the Scene studio preview maps to one argument:
 The output is a plain QLauncher settings backup: layout, artwork and a silent
 looping wallpaper. It holds no account, network or device information.
 """
-import argparse, json, math, subprocess, time, zipfile
+import argparse, json, math, re, subprocess, time, zipfile
 from pathlib import Path
 
-import cv2
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
@@ -51,6 +49,9 @@ def argb(r, g, b, a=255):
 
 
 def wallpaper(scene, tone, out):
+    """Render the drifting scenery. Only this step needs OpenCV and NumPy."""
+    import cv2
+    import numpy as np
     t = TONES[tone]
     src = cv2.resize(cv2.imread(str(HERE / 'scenes' / (scene + '.jpg'))), (W, H), interpolation=cv2.INTER_LANCZOS4).astype(np.float32) / 255
     if t['gray']:
@@ -104,12 +105,25 @@ def layout(shape, size, names):
     return dict(tw=tw, th=th, cw=cw, ch=ch, ratio=ratio_index, size=card_size, spacing=spacing)
 
 
+def monogram(title, px=256):
+    """Initials for an app without its own glyph, e.g. "Prime Video" -> PV."""
+    words = [w for w in re.split(r'[^A-Za-z0-9]+', title) if w]
+    text = ''.join(w[0] for w in words[:2]).upper() or '?'
+    if title.rstrip().endswith('+') and len(text) < 2:
+        text += '+'
+    medium = FONT.replace('Regular', 'Medium')
+    font = ImageFont.truetype(medium if Path(medium).exists() else FONT, round(px * (.78 if len(text) == 1 else .56)))
+    im = Image.new('L', (px, px), 0)
+    ImageDraw.Draw(im).text((px / 2, px / 2), text, font=font, anchor='mm', fill=255)
+    return im
+
+
 def icon(app, title, tone, shape, names, g, out, k=2):
     """Animated artwork: frame one is the resting tile, the last is the selected one."""
     t = TONES[tone]
     cw, ch, tw, th = (round(v * k) for v in (g['cw'], g['ch'], g['tw'], g['th']))
     glyph_file = HERE / 'glyphs' / (app + '.png')
-    glyph = Image.open(glyph_file if glyph_file.exists() else HERE / 'glyphs' / 'generic.png').getchannel('A')
+    glyph = Image.open(glyph_file).getchannel('A') if glyph_file.exists() else monogram(title)
     font = ImageFont.truetype(FONT, FONT_PX * k)
     while names and font.getlength(title) > cw - 4 * k and font.size > 12 * k:
         font = ImageFont.truetype(FONT, font.size - 1)
@@ -140,17 +154,17 @@ def icon(app, title, tone, shape, names, g, out, k=2):
     frames[0].save(out, save_all=True, append_images=frames[1:], duration=[30] * 5 + [3600000], loop=1, lossless=True, method=6)
 
 
-def build(scene, tone, shape, size, names, apps, out, video=None):
+def build(scene, tone, shape, size, names, apps, out, video=None, clock_left=True):
     t, g = TONES[tone], layout(shape, size, names)
-    work = HERE / 'build'
-    work.mkdir(exist_ok=True)
+    work = Path(out).resolve().parent / 'slate-work'
+    work.mkdir(parents=True, exist_ok=True)
     video = Path(video) if video else work / f'{scene}-{tone}.mp4'
     if not video.exists():
         wallpaper(scene, tone, video)
     grid = g['ch'] + 4 * g['spacing']
     top = (H - 62 - g['ch'] - 2 * g['spacing']) / H        # card bottom sits 62 px above the edge
     settings = {
-        'appearance.accent': argb(*t['fg']), 'clock.show': True, 'clock.size': 24, 'clock.left': True, 'general.check_updates': False, 'clock.format_line2': '--EEE, MMM d--', 'clock.color': argb(*t['fg']),
+        'appearance.accent': argb(*t['fg']), 'clock.show': True, 'clock.size': 24, 'clock.left': clock_left, 'general.check_updates': False, 'clock.format_line2': '--EEE, MMM d--', 'clock.color': argb(*t['fg']),
         'status_bar.icon_color': argb(*t['fg']), 'status_bar.show_connectivity': True, 'status_bar.icon_size': .7,
         'categories.show_title': False, 'categories.show_icon': False, 'categories.start_margin': .04, 'categories.end_margin': .96,
         'categories.top_margin': round(min(top, (H - grid - 35) / H), 2), 'categories.tint_custom_icons': False,
@@ -183,6 +197,24 @@ if __name__ == '__main__':
     p.add_argument('--names', default='on', choices=['on', 'off'])
     p.add_argument('--apps', default='tumbletv,silo,electriceel')
     p.add_argument('--out', default='Slate.qlbackup')
+    p.add_argument('--video', help='use this already rendered wallpaper instead of rendering one')
+    p.add_argument('--titles', default='', help='custom names, as id=Name pairs separated by commas')
+    p.add_argument('--clock', default='left', choices=['left', 'right'])
+    p.add_argument('--extra', action='append', default=[], metavar='ID|NAME|PACKAGE/ACTIVITY',
+                   help='place another app on the row; it gets glyphs/ID.png or its initials')
+    p.add_argument('--wallpaper-only', action='store_true', help='render the wallpaper to --out and stop')
     a = p.parse_args()
-    g, s = build(a.scene, a.tone, a.shape, a.size, a.names == 'on', a.apps.split(','), a.out)
+    if a.wallpaper_only:
+        wallpaper(a.scene, a.tone, a.out)
+        raise SystemExit
+    for extra in a.extra:
+        key, title, component = (extra.split('|') + ['', ''])[:3]
+        if key and '/' in component:
+            pkg, _, cls = component.partition('/')
+            APPS[key] = (title.strip()[:32] or key, f"app:{pkg}/{pkg + cls if cls.startswith('.') else cls}")
+    for pair in filter(None, a.titles.split(',')):
+        key, _, title = pair.partition('=')
+        if key in APPS and title.strip():
+            APPS[key] = (title.strip()[:32], APPS[key][1])
+    g, s = build(a.scene, a.tone, a.shape, a.size, a.names == 'on', a.apps.split(','), a.out, a.video, a.clock == 'left')
     print(json.dumps(dict(card=[round(g['cw']), g['ch']], ratio=g['ratio'], size=g['size'], spacing=g['spacing'], top=s['categories.top_margin'])))

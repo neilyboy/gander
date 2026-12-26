@@ -1,0 +1,78 @@
+Adds a "Show the clock on the left" setting (key clock.left) to QLauncher.
+
+diff --git a/app/src/main/java/org/cygnusx1/qlauncher/settings/Keys.kt b/app/src/main/java/org/cygnusx1/qlauncher/settings/Keys.kt
+index 692e16a..96f505f 100644
+--- a/app/src/main/java/org/cygnusx1/qlauncher/settings/Keys.kt
++++ b/app/src/main/java/org/cygnusx1/qlauncher/settings/Keys.kt
+@@ -290,6 +290,9 @@ object Keys {
+         val show = BoolKey("clock.show", true, "appearance_statusbar_clock_show", theme = true, icon = "access_time").reg()
+         val size = IntKey("clock.size", 32, 16, 64, 8, "appearance_statusbar_clock_size", theme = true, icon = "format_size").reg()
+ 
++        /** The clock sits at the top left, in line with the rows, instead of the top right. */
++        val left = BoolKey("clock.left", false, theme = true, icon = "arrow_left").reg()
++
+         /** Empty = the system's short time format. */
+         val formatLine1 = StringKey("clock.format_line1", "", "appearance_statusbar_clock_format_l1", theme = true, icon = "text_fields").reg()
+         val formatLine2 = StringKey("clock.format_line2", "", "appearance_statusbar_clock_format_l2", theme = true, icon = "text_fields").reg()
+diff --git a/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt b/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
+index 6359dad..09e0d25 100644
+--- a/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
++++ b/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
+@@ -84,6 +84,8 @@ fun BoxScope.StatusBar(
+     val shadowColor = palette.resolve(shadowStored, Color.Black.copy(alpha = 0.6f))
+     val buttonSize = rp(80f * scale)
+     val rightEdge = screenW - 112f
++    val clockLeft = info.showClock && settings[Keys.Clock.left]
++    val leftEdge = settings[Keys.Categories.startMargin] * screenW
+     val density = LocalDensity.current
+     var clockMaxWidth by remember { mutableIntStateOf(0) }
+ 
+@@ -151,7 +153,7 @@ fun BoxScope.StatusBar(
+                     style = QTheme.type.clock(size).copy(
+                         shadow = if (shadowColor.alpha > 0f) Shadow(shadowColor, blurRadius = with(density) { 5.dp.toPx() }) else null,
+                     ),
+-                    textAlign = TextAlign.End,
++                    textAlign = if (clockLeft) TextAlign.Start else TextAlign.End,
+                     modifier = Modifier
+                         .padding(horizontal = 8.dp)
+                         .graphicsLayer { this.alpha = clockAlpha }
+@@ -167,11 +169,14 @@ fun BoxScope.StatusBar(
+         val height = placeables.maxOfOrNull { it.height } ?: 0
+         val right = (rightEdge / 2f * density.density).toInt()
+         layout(constraints.maxWidth, height) {
++            // On the left the clock leaves the row: the buttons stay packed against the right edge.
++            val packed = if (clockLeft) placeables.dropLast(1) else placeables
+             var x = right
+-            for (pl in placeables.asReversed()) {
++            for (pl in packed.asReversed()) {
+                 x -= pl.width
+                 pl.place(x, (height - pl.height) / 2)
+             }
++            if (clockLeft) placeables.last().place((leftEdge / 2f * density.density).toInt(), 0)
+         }
+     }
+ }
+diff --git a/app/src/main/java/org/cygnusx1/qlauncher/ui/settings/pages/SettingsPages.kt b/app/src/main/java/org/cygnusx1/qlauncher/ui/settings/pages/SettingsPages.kt
+index 7639a93..c20f9e1 100644
+--- a/app/src/main/java/org/cygnusx1/qlauncher/ui/settings/pages/SettingsPages.kt
++++ b/app/src/main/java/org/cygnusx1/qlauncher/ui/settings/pages/SettingsPages.kt
+@@ -281,6 +281,7 @@ object SettingsPages {
+                 listOf(
+                     toggle(Keys.Clock.show, R.string.settings_show_clock),
+                     slider(Keys.Clock.size, R.string.settings_clock_size),
++                    toggle(Keys.Clock.left, R.string.settings_clock_left),
+                     color(Keys.Clock.color, R.string.settings_clock_color),
+                     color(Keys.Clock.shadow, R.string.settings_drop_shadow),
+                     textEntry(Keys.Clock.formatLine1, R.string.settings_clock_line1, R.string.settings_clock_default_format),
+diff --git a/app/src/main/res/values/strings_settings.xml b/app/src/main/res/values/strings_settings.xml
+index 34046cf..86c86b9 100644
+--- a/app/src/main/res/values/strings_settings.xml
++++ b/app/src/main/res/values/strings_settings.xml
+@@ -185,6 +185,7 @@
+     <string name="settings_autohide_status">Hide status bar on scroll</string>
+     <string name="settings_show_clock">Show clock</string>
+     <string name="settings_clock_size">Clock font size</string>
++    <string name="settings_clock_left">Clock on the left</string>
+     <string name="settings_clock_color">Clock color</string>
+     <string name="settings_drop_shadow">Drop shadow</string>
+     <string name="settings_clock_line1">Clock format (line 1)</string>

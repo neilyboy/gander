@@ -1,0 +1,188 @@
+import {useEffect,useMemo,useState} from 'react'
+import {Rocket,ShieldCheck,Tv,Film,Search,ArrowLeft,ArrowRight,X} from 'lucide-react'
+import './setup.css'
+
+type Theme={scene:string;tone:string;shape:string;size:string;names:boolean;clock:string}
+type Saved={name?:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};peerName?:string;chanmesh?:{user:string;preview:boolean};siloUrl?:string;siloUser?:string;siloSaved?:boolean;updatedAt?:number}
+type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;chanmeshReady:boolean;saved:Record<string,Saved>}
+type Box={id:string;address:string;name?:string;chanmeshUser?:string}
+type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
+type Tile={id:string;name:string;label?:string}
+
+const builtIn:Record<string,string>={tumbletv:'Live TV',tiviate:'Live TV',electriceel:'YouTube',silo:'Silo'}
+const glyphs=['tumbletv','tiviate','electriceel','silo','jellyfin','cannoli']
+const title=(s:string)=>s[0].toUpperCase()+s.slice(1)
+const initials=(name:string)=>{const w=name.split(/[^A-Za-z0-9]+/).filter(Boolean);let t=w.slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';if(name.trim().endsWith('+')&&t.length<2)t+='+';return t}
+const options={
+ tone:[['dark','Slate dark'],['light','Slate light'],['color','Color']],
+ shape:[['circle','Circles'],['tile','Tiles']],
+ size:[['s','Small'],['m','Medium'],['l','Large']],
+ names:[['on','Shown'],['off','Hidden']],
+ clock:[['left','Left'],['right','Right']],
+} as const
+
+function Seg({label,value,items,set}:{label:string;value:string;items:readonly (readonly [string,string])[];set:(v:string)=>void}){
+ return <div className="ctl"><span>{label}</span><div className="seg" role="group" aria-label={label}>{items.map(([v,l])=><button type="button" key={v} aria-pressed={value===v} onClick={()=>set(v)}>{l}</button>)}</div></div>
+}
+
+export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{boxes:Box[];catalog:App[]};selected:string;api:(path:string,body?:any)=>Promise<any>;runOp:(path:string,body:any)=>Promise<void>;notify:(s:string)=>void;openTab:(t:string)=>void}){
+ const [opts,setOpts]=useState<Options>()
+ const [address,setAddress]=useState(selected||'')
+ const [other,setOther]=useState('')
+ const [look,setLook]=useState(true)
+ const [theme,setTheme]=useState<Theme>({scene:'ridge',tone:'dark',shape:'circle',size:'s',names:true,clock:'left'})
+ const [tiles,setTiles]=useState<Tile[]>([{id:'tumbletv',name:'Live TV'},{id:'electriceel',name:'YouTube'}])
+ const [found,setFound]=useState<Tile[]>([])
+ const [focus,setFocus]=useState(0)
+ const [vpn,setVpn]=useState(false)
+ const [route,setRoute]=useState('home')
+ const [lockdown,setLockdown]=useState(false)
+ const [live,setLive]=useState(true)
+ const [user,setUser]=useState('')
+ const [preview,setPreview]=useState(false)
+ const [silo,setSilo]=useState(false)
+ const [siloUrl,setSiloUrl]=useState('')
+ const [siloUser,setSiloUser]=useState('')
+ const [siloPass,setSiloPass]=useState('')
+ const [reboot,setReboot]=useState(true)
+ const [busy,setBusy]=useState(false)
+ const target=address==='other'?other.trim():address
+ const saved=opts?.saved?.[target]||opts?.saved?.[target+':5555']
+ const load=()=>api('/api/setup').then(setOpts).catch(e=>notify(e.message))
+ useEffect(()=>{void load()},[])
+ useEffect(()=>{if(opts&&!saved)setTheme(opts.defaults)},[!!opts])
+ // A box that was set up before starts from what it was given.
+ useEffect(()=>{
+  setFound([])
+  if(!saved)return
+  if(saved.theme)setTheme(saved.theme)
+  if(saved.tiles?.length)setTiles(saved.tiles.map(id=>({id,name:saved.names?.[id]||nameOf(id)})))
+  setVpn(!!saved.vpn);if(saved.vpn){setRoute(saved.vpn.route);setLockdown(saved.vpn.lockdown)}
+  if(saved.chanmesh){setLive(true);setUser(saved.chanmesh.user||'');setPreview(!!saved.chanmesh.preview)}
+  setSilo(!!saved.siloUrl);setSiloUrl(saved.siloUrl||'');setSiloUser(saved.siloUser||'');setSiloPass('')
+ },[target,saved?.updatedAt])
+ const catalog=useMemo(()=>state.catalog.filter(a=>a.enabled&&a.packageName&&!['launcher','utility'].includes(a.kind)),[state.catalog])
+ function nameOf(id:string){return builtIn[id]||state.catalog.find(a=>a.id===id)?.name||found.find(a=>a.id===id)?.name||id.replace(/^pkg:/,'')}
+ const choices:Tile[]=[...catalog.map(a=>({id:a.id,name:builtIn[a.id]||a.name,label:a.name})),...found].filter(c=>!tiles.some(t=>t.id===c.id))
+ const add=(t:Tile)=>tiles.length<12&&setTiles([...tiles,t])
+ const drop=(i:number)=>{setTiles(tiles.filter((_,n)=>n!==i));setFocus(0)}
+ const move=(i:number,by:number)=>{const j=i+by;if(j<0||j>=tiles.length)return;const next=[...tiles];[next[i],next[j]]=[next[j],next[i]];setTiles(next);setFocus(j)}
+ const rename=(i:number,name:string)=>setTiles(tiles.map((t,n)=>n===i?{...t,name}:t))
+ // Silo on the home row follows the Silo switch unless it was placed by hand.
+ useEffect(()=>{setTiles(t=>silo&&!t.some(x=>x.id==='silo')?[...t.slice(0,1),{id:'silo',name:'Silo'},...t.slice(1)]:!silo?t.filter(x=>x.id!=='silo'):t)},[silo])
+ async function scan(){
+  if(!target)return notify('Pick a box first')
+  setBusy(true)
+  try{const r=await api('/api/setup/apps',{address:target});setFound(r.apps||[]);notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
+  catch(e){notify((e as Error).message)}finally{setBusy(false)}
+ }
+ const problems:string[]=[]
+ if(!target)problems.push('Pick a box.')
+ if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
+ if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
+ if(vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
+ if(live&&opts&&!opts.chanmeshReady)problems.push('Switch on ChanMesh sign-in under Integrations.')
+ if(silo&&(!/^https?:\/\/.+/.test(siloUrl.trim())||!siloUser.trim()||(!siloPass&&!(saved?.siloSaved&&saved.siloUrl===siloUrl.trim()&&saved.siloUser===siloUser.trim()))))problems.push('Fill in the Silo address, username and password.')
+ const anything=look||vpn||live||silo
+ async function deploy(){
+  const names:Record<string,string>={}
+  tiles.forEach(t=>{if(t.name.trim()&&t.name.trim()!==nameOf(t.id))names[t.id]=t.name.trim()})
+  const body:any={address:target,reboot}
+  if(look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
+  if(vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
+  if(live)body.chanmesh={user:user.trim(),preview}
+  if(silo)body.silo={url:siloUrl.trim(),username:siloUser.trim(),password:siloPass}
+  setBusy(true)
+  try{await runOp('/api/setup/deploy',body);setSiloPass('')}finally{setBusy(false)}
+ }
+ async function revoke(){
+  if(!confirm(`Delete the tunnel "${saved?.peerName}" on the VPN manager and remove it from this box? The box loses its way home until you deploy a new tunnel.`))return
+  await runOp('/api/setup/revoke',{address:target});void load()
+ }
+ const cls=['tvPreview',theme.tone,theme.size,theme.shape==='circle'?'round':'',theme.names?'':'nonames',theme.clock==='right'?'clockRight':''].join(' ')
+ const now=new Date()
+ return <div className="overview setup">
+  <header className="ovhead"><div><h1>Box setup</h1><p>Pick the look and the services, then press Deploy. Gander installs what is needed, signs the box in and restarts it.</p></div><span className="pill"><Rocket size={15}/> One pass</span></header>
+  <div className="setupGrid">
+   <div>
+    <section className="card">
+     <h2>Box</h2>
+     <label>Which box<select value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
+     {address==='other'&&<label>Its address on this network<input value={other} onChange={e=>setOther(e.target.value)} placeholder="192.168.1.50"/><small>Switch on network debugging on the box first. It joins the fleet when you deploy.</small></label>}
+     {saved?.updatedAt&&<p className="muted">Last set up {new Date(saved.updatedAt).toLocaleString()}. The choices from that setup are loaded.</p>}
+    </section>
+    <section className="card">
+     <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
+     {look&&<>
+      <div className={cls}>
+       <img className="wall" src={`/slate/${theme.scene}.jpg`} alt=""/>
+       <div className="veil"/>
+       <div className="top"><div className="clock"><time>{now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'')}</time><small>{now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})}</small></div></div>
+       <div className="dock">{tiles.map((t,i)=><button type="button" key={t.id} className={'app'+(i===focus?' on':'')} onClick={()=>setFocus(i)} aria-label={t.name}>
+        <span className="tile">{glyphs.includes(t.id)?<i style={{WebkitMaskImage:`url(/slate/${t.id}.png)`,maskImage:`url(/slate/${t.id}.png)`}}/>:<b>{initials(t.name||'?')}</b>}</span><em>{t.name}</em></button>)}</div>
+      </div>
+      <p className="pick">Your pick: <b>{[title(theme.scene),options.tone.find(o=>o[0]===theme.tone)?.[1],options.shape.find(o=>o[0]===theme.shape)?.[1],options.size.find(o=>o[0]===theme.size)?.[1],'names '+(theme.names?'shown':'hidden'),'clock '+theme.clock].join(' · ')}</b></p>
+      <div className="controls">
+       <Seg label="Tone" value={theme.tone} items={options.tone} set={tone=>setTheme({...theme,tone})}/>
+       <Seg label="Shape" value={theme.shape} items={options.shape} set={shape=>setTheme({...theme,shape})}/>
+       <Seg label="Size" value={theme.size} items={options.size} set={size=>setTheme({...theme,size})}/>
+       <Seg label="Names" value={theme.names?'on':'off'} items={options.names} set={v=>setTheme({...theme,names:v==='on'})}/>
+       <Seg label="Clock" value={theme.clock} items={options.clock} set={clock=>setTheme({...theme,clock})}/>
+      </div>
+      <h3>Scenery</h3>
+      <div className="sceneRow">{(opts?.scenes||[theme.scene]).map(s=><button type="button" key={s} className={'scene '+theme.tone} aria-pressed={theme.scene===s} onClick={()=>setTheme({...theme,scene:s})}><img src={`/slate/${s}.jpg`} alt=""/><span>{title(s)}</span></button>)}</div>
+      <h3>Home row</h3>
+      <p className="muted">Left to right, as it appears on the TV. Select an app to rename or move it.</p>
+      {tiles[focus]&&<div className="tileEdit"><input aria-label="Name on the home row" maxLength={24} value={tiles[focus].name} onChange={e=>rename(focus,e.target.value)}/><button type="button" aria-label="Move left" disabled={focus===0} onClick={()=>move(focus,-1)}><ArrowLeft size={16}/></button><button type="button" aria-label="Move right" disabled={focus===tiles.length-1} onClick={()=>move(focus,1)}><ArrowRight size={16}/></button><button type="button" aria-label="Take off the home row" onClick={()=>drop(focus)}><X size={16}/></button></div>}
+      <div className="tileChoices">{choices.map(c=><button type="button" key={c.id} onClick={()=>add({id:c.id,name:c.name})}>+ {c.label||c.name}</button>)}<button type="button" className="ghost" disabled={busy||!target} onClick={scan}><Search size={15}/> Find apps already on this box</button></div>
+     </>}
+    </section>
+   </div>
+   <div>
+    <section className="card">
+     <label className="check head"><input type="checkbox" checked={vpn} onChange={e=>setVpn(e.target.checked)}/><h2><ShieldCheck size={17}/> Home tunnel</h2></label>
+     <p className="muted">A WireGuard tunnel that is always on, so the box reaches home from any network. Gander creates the box's own peer on your VPN manager.</p>
+     {vpn&&<>
+      {opts&&!opts.vpnReady&&<p className="warnline">The VPN manager is not connected yet. <button type="button" className="link" onClick={()=>openTab('integrations')}>Add it under Integrations</button></p>}
+      <label className="check"><input type="radio" name="route" checked={route==='home'} onChange={()=>{setRoute('home');setLockdown(false)}}/><span>Home services only<small>Live TV and private home addresses use the tunnel. Netflix and the rest use the local network at full speed.</small></span></label>
+      <label className="check"><input type="radio" name="route" checked={route==='all'} onChange={()=>setRoute('all')}/><span>Everything through home<small>All traffic leaves from your home connection. Slower, and uses your home upload.</small></span></label>
+      {route==='all'&&<label className="check"><input type="checkbox" checked={lockdown} onChange={e=>setLockdown(e.target.checked)}/><span>Block traffic when the tunnel is down<small>Only applied once Gander has seen the tunnel connect.</small></span></label>}
+      {saved?.peerName&&<p className="muted">This box already has the peer "{saved.peerName}". Deploy reuses it. <button type="button" className="link danger" onClick={revoke}>Revoke it</button></p>}
+     </>}
+    </section>
+    <section className="card">
+     <label className="check head"><input type="checkbox" checked={live} onChange={e=>setLive(e.target.checked)}/><h2><Tv size={17}/> Live TV from ChanMesh</h2></label>
+     <p className="muted">Installs TumbleTV and signs it in to your ChanMesh server. The box only ever talks to ChanMesh.</p>
+     {live&&<>
+      {opts&&!opts.chanmeshReady&&<p className="warnline">ChanMesh sign-in is off. <button type="button" className="link" onClick={()=>openTab('integrations')}>Set it up under Integrations</button></p>}
+      <label>Login for this box<input value={user} onChange={e=>setUser(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,'-'))} placeholder="blank uses the shared household login"/><small>A login of its own lets you limit or switch off just this box in ChanMesh.</small></label>
+      <label className="check"><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/><span>Use the newest preview build<small>Needed for the matching Slate colours until they reach a stable release.</small></span></label>
+     </>}
+    </section>
+    <section className="card">
+     <label className="check head"><input type="checkbox" checked={silo} onChange={e=>setSilo(e.target.checked)}/><h2><Film size={17}/> Silo</h2></label>
+     <p className="muted">Installs Silo TV and signs it in. Use your own account or the one for whoever gets the box.</p>
+     {silo&&<>
+      <label>Server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
+      <label>Username<input value={siloUser} onChange={e=>setSiloUser(e.target.value)} autoComplete="off"/></label>
+      <label>Password<input type="password" value={siloPass} onChange={e=>setSiloPass(e.target.value)} autoComplete="new-password" placeholder={saved?.siloSaved?'leave blank to keep the saved password':''}/></label>
+     </>}
+    </section>
+    <section className="card deployCard">
+     <h2>Deploy</h2>
+     <ul className="plan">
+      {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
+      {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
+      {live&&<li>Live TV: {user.trim()||'shared login'}</li>}
+      {silo&&<li>Silo: {siloUser.trim()||'account'}</li>}
+      {!anything&&<li>Nothing picked yet</li>}
+     </ul>
+     <label className="check"><input type="checkbox" checked={reboot} onChange={e=>setReboot(e.target.checked)}/> Restart the box when finished</label>
+     {problems.map(p=><p className="warnline" key={p}>{p}</p>)}
+     <button className="primary wide" disabled={busy||!anything||problems.length>0} onClick={deploy}><Rocket size={17}/> Deploy to {state.boxes.find(b=>(b.address||b.id)===target)?.name||target||'box'}</button>
+     <p className="muted">Takes a few minutes. Keep the TV on; you will see Gander working on the screen.</p>
+    </section>
+   </div>
+  </div>
+ </div>
+}

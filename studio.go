@@ -34,7 +34,7 @@ type homeDesign struct {
 }
 
 var homePackages = map[string]string{"cannoli": "dev.cannoli.scorza", "jellyfin": "org.jellyfin.androidtv", "qlauncher": "org.cygnusx1.qlauncher", "tumbletv": "tv.vanilla.live", "tiviate": "app.tiviate", "silo": "org.siloserver.silo", "electriceel": "org.cygnusx1.electriceel.stable"}
-var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {22, 30, 62, 255}, "Ember": {52, 26, 32, 255}}
+var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {22, 30, 62, 255}, "Ember": {52, 26, 32, 255}, "Slate": {17, 19, 23, 255}}
 var accentPattern = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 
 func (d homeDesign) valid() bool {

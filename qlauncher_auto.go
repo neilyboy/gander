@@ -15,6 +15,7 @@ import (
 )
 
 type uiNode struct {
+	ID        string
 	Text      string
 	Class     string
 	Bounds    string
@@ -52,6 +53,8 @@ func dumpUINodes(a ADB) ([]uiNode, error) {
 			switch at.Name.Local {
 			case "text":
 				n.Text = at.Value
+			case "resource-id":
+				n.ID = at.Value
 			case "class":
 				n.Class = at.Value
 			case "bounds":

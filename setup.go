@@ -1,0 +1,756 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A box setup is everything picked on the Box setup screen. Deploy applies
+// it in one run: apps, tunnel, live TV sign-in, Silo sign-in, home screen,
+// restart. Each part is optional and a nil part leaves the box as it is.
+type setupRequest struct {
+	Address  string            `json:"address"`
+	Theme    *slateTheme       `json:"theme,omitempty"`
+	Tiles    []string          `json:"tiles,omitempty"` // catalog ids, or "pkg:<package>" for an app already on the box
+	Names    map[string]string `json:"names,omitempty"` // optional home row names, by tile
+	VPN      *setupVPN         `json:"vpn,omitempty"`
+	ChanMesh *setupLiveTV      `json:"chanmesh,omitempty"`
+	Silo     *setupSilo        `json:"silo,omitempty"`
+	Reboot   bool              `json:"reboot"`
+}
+
+type setupVPN struct {
+	Route    string `json:"route"` // "home": only home addresses use the tunnel. "all": everything does.
+	Lockdown bool   `json:"lockdown"`
+}
+
+type setupLiveTV struct {
+	User    string `json:"user"`    // ChanMesh device login; blank uses the shared one
+	Preview bool   `json:"preview"` // use the newest TumbleTV preview build
+}
+
+type setupSilo struct {
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	Password string `json:"password,omitempty"` // blank reuses the saved one
+}
+
+// savedSetup is what Gander remembers per box, keyed by a hash of its serial.
+type savedSetup struct {
+	Name      string            `json:"name"`
+	Address   string            `json:"address"`
+	Theme     *slateTheme       `json:"theme,omitempty"`
+	Tiles     []string          `json:"tiles,omitempty"`
+	Names     map[string]string `json:"names,omitempty"`
+	VPN       *setupVPN         `json:"vpn,omitempty"`
+	PeerID    string            `json:"peerId,omitempty"`
+	PeerName  string            `json:"peerName,omitempty"`
+	ChanMesh  *setupLiveTV      `json:"chanmesh,omitempty"`
+	SiloURL   string            `json:"siloUrl,omitempty"`
+	SiloUser  string            `json:"siloUser,omitempty"`
+	SiloPass  string            `json:"siloPass,omitempty"` // encrypted; never sent to the browser
+	UpdatedAt int64             `json:"updatedAt"`
+}
+
+var setupMu sync.Mutex
+
+func setupsPath() string { return filepath.Join(dataDir, "setups.json") }
+
+func readSetups() map[string]savedSetup {
+	out := map[string]savedSetup{}
+	if raw, err := os.ReadFile(setupsPath()); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+func writeSetups(all map[string]savedSetup) error {
+	raw, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := setupsPath() + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, setupsPath())
+}
+
+func setupKey(serial string) string { return recipientKey("setup:" + serial)[:24] }
+
+func updateSetup(serial string, fn func(*savedSetup)) error {
+	setupMu.Lock()
+	defer setupMu.Unlock()
+	all := readSetups()
+	rec := all[setupKey(serial)]
+	fn(&rec)
+	rec.UpdatedAt = time.Now().UnixMilli()
+	all[setupKey(serial)] = rec
+	return writeSetups(all)
+}
+
+func (r setupRequest) check() error {
+	if strings.TrimSpace(r.Address) == "" {
+		return errors.New("pick a box")
+	}
+	if r.Theme != nil {
+		if !r.Theme.valid() {
+			return errors.New("pick a scene, tone, shape, size and clock side")
+		}
+		if len(r.Tiles) == 0 || len(r.Tiles) > 12 {
+			return errors.New("pick between one and twelve apps for the home row")
+		}
+	}
+	for _, id := range r.Tiles {
+		if pkg, own := strings.CutPrefix(id, "pkg:"); own {
+			if !packageName.MatchString(pkg) {
+				return fmt.Errorf("%q is not an app Gander can place on the home row", id)
+			}
+		} else if app, ok := catalogAppByID(id); !ok || !app.Enabled || app.PackageName == "" {
+			return fmt.Errorf("%q is not an app Gander can place on the home row", id)
+		}
+	}
+	for id, name := range r.Names {
+		if !oneOf(id, r.Tiles...) || strings.TrimSpace(name) == "" || len(name) > 24 || strings.ContainsAny(name, "|\n\r") {
+			return errors.New("home row names can be up to 24 characters")
+		}
+	}
+	if r.VPN != nil {
+		if r.VPN.Route != "home" && r.VPN.Route != "all" {
+			return errors.New("pick what the tunnel should carry")
+		}
+		if r.VPN.Lockdown && r.VPN.Route != "all" {
+			return errors.New("blocking traffic outside the tunnel only works when everything uses the tunnel")
+		}
+	}
+	if r.ChanMesh != nil && r.ChanMesh.User != "" && cleanID(r.ChanMesh.User) != r.ChanMesh.User {
+		return errors.New("use lowercase letters, digits and dashes for the live TV login")
+	}
+	if r.Silo != nil {
+		probe := siloLogin{URL: r.Silo.URL, Username: r.Silo.Username, Password: "x"}
+		if err := probe.valid(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var tileNames = map[string]string{"tumbletv": "Live TV", "tiviate": "Live TV", "electriceel": "YouTube", "silo": "Silo", "wireguard": "VPN"}
+
+var packageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){1,8}$`)
+
+// Names of common TV apps, so a box's own apps read well on the home row.
+var knownApps = map[string]string{
+	"com.netflix.ninja": "Netflix", "com.amazon.amazonvideo.livingroom": "Prime Video", "com.disney.disneyplus": "Disney+",
+	"com.hulu.livingroomplus": "Hulu", "com.google.android.youtube.tvunplugged": "YouTube TV", "com.google.android.youtube.tv": "YouTube",
+	"com.tubitv": "Tubi", "com.wbd.stream": "Max", "com.peacocktv.peacockandroid": "Peacock", "com.cbs.ott": "Paramount+",
+	"com.apple.atve.androidtv.appletv": "Apple TV", "com.plexapp.android": "Plex", "com.haystack.android": "Haystack", "tv.pluto.android": "Pluto TV",
+	"com.espn.gtv": "ESPN", "com.spotify.tv.android": "Spotify", "com.sling": "Sling TV", "com.roku.web.trc": "Roku Channel",
+	"com.instagram.android": "Instagram", "com.instagram.tv": "Instagram", "com.fubotv.android": "Fubo", "com.philo.philo": "Philo", "com.discovery.discoveryplus.androidtv": "discovery+",
+}
+
+func appLabel(pkg string) string {
+	if n := knownApps[pkg]; n != "" {
+		return n
+	}
+	skip := map[string]bool{"android": true, "androidtv": true, "tv": true, "app": true, "stable": true, "livingroom": true, "leanback": true}
+	parts := strings.Split(pkg, ".")
+	for i := len(parts) - 1; i > 0; i-- {
+		if !skip[strings.ToLower(parts[i])] {
+			return strings.ToUpper(parts[i][:1]) + parts[i][1:]
+		}
+	}
+	return pkg
+}
+
+type boxApp struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// boxOwnApps lists the TV apps already on a box that are not Gander's own.
+func boxOwnApps(a ADB) ([]boxApp, error) {
+	third, err := a.sh("pm", "list", "packages", "-3")
+	if err != nil {
+		return nil, err
+	}
+	managed := map[string]bool{wireguardPackage: true, pickerPackage: true}
+	for _, app := range loadState().Catalog {
+		if app.PackageName != "" {
+			managed[app.PackageName] = true
+		}
+	}
+	out := []boxApp{}
+	for _, line := range strings.Split(third, "\n") {
+		pkg := strings.TrimPrefix(strings.TrimSpace(line), "package:")
+		if !packageName.MatchString(pkg) || managed[pkg] || launchComponent(a, pkg) == "" {
+			continue
+		}
+		out = append(out, boxApp{ID: "pkg:" + pkg, Name: appLabel(pkg)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func launchComponent(a ADB, pkg string) string {
+	out, _ := a.sh("cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LEANBACK_LAUNCHER", pkg)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if strings.HasPrefix(last, pkg+"/") {
+		return last
+	}
+	return ""
+}
+
+// installBuild puts one specific catalog build on the box unless that exact
+// file is already installed.
+func installBuild(a ADB, app CatalogApp, log logger) error {
+	abi, _ := a.sh("getprop", "ro.product.cpu.abi")
+	rel, err := latestReleaseForApp(app)
+	if err != nil {
+		return err
+	}
+	asset := chooseAPKAsset(rel.Assets, abi, app.AssetMatch)
+	if asset == nil {
+		return fmt.Errorf("%s %s has no installable file", app.Name, rel.Tag)
+	}
+	path, err := downloadFile(asset.URL, filepath.Join(dataDir, "downloads", app.ID+"-"+rel.Tag))
+	if err != nil {
+		return err
+	}
+	if apkPackageName(path) != app.PackageName {
+		return fmt.Errorf("%s %s is not the expected app", app.Name, rel.Tag)
+	}
+	if present, _ := packageInstalledForUser(a, app.PackageName); present {
+		if hash, err := installedPackageAPKHash(a, app.PackageName); err == nil && hash == fileSHA256(path) {
+			log("  + %s %s is already installed", app.Name, rel.Tag)
+			return nil
+		}
+	}
+	out, err := a.run(8*time.Minute, "install", "-r", "-g", path)
+	if err != nil || !strings.Contains(out, "Success") {
+		return fmt.Errorf("installing %s %s failed: %s", app.Name, rel.Tag, strings.TrimSpace(out))
+	}
+	log("  + %s %s installed", app.Name, rel.Tag)
+	return nil
+}
+
+func runSetup(r setupRequest, log logger) error {
+	if err := r.check(); err != nil {
+		return err
+	}
+	bench.Lock()
+	defer bench.Unlock()
+	log("==> Connecting to %s", normalizeTarget(r.Address))
+	a, err := connect(r.Address, func(m string) { log("  %s", m) })
+	if err != nil {
+		return err
+	}
+	info, err := inspect(a)
+	if err != nil {
+		return err
+	}
+	if info.Serial == "" || adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+		return errors.New("could not verify which box this is")
+	}
+	if !info.SetupDone {
+		return errors.New("finish the box's on-screen setup first")
+	}
+	if err := rememberInspectedBox(info); err != nil {
+		return err
+	}
+	box, _ := boxByID(info.Target)
+	name := box.Name
+	if name == "" {
+		name = info.NameOrFallback()
+	}
+	log("  + %s (%s, Android %s)", name, info.Model, info.Android)
+	_ = updateSetup(info.Serial, func(s *savedSetup) { s.Name, s.Address = name, info.Target })
+	do := func(desc string, args ...string) error {
+		out, err := a.sh(args...)
+		if err != nil {
+			return fmt.Errorf("%s: %v", desc, err)
+		}
+		if strings.Contains(out, "Failure") || strings.Contains(out, "Error") {
+			return fmt.Errorf("%s: %s", desc, out)
+		}
+		return nil
+	}
+	problems := []string{}
+	fail := func(step string, err error) {
+		problems = append(problems, step+": "+err.Error())
+		log("  ! %s: %v", step, err)
+	}
+
+	// Apps every chosen part needs.
+	want := []string{}
+	need := func(ids ...string) {
+		for _, id := range ids {
+			if !oneOf(id, want...) {
+				want = append(want, id)
+			}
+		}
+	}
+	if r.Theme != nil {
+		need(homeLauncher().ID)
+	}
+	if r.VPN != nil {
+		need("wireguard", "tv-file-picker")
+	}
+	if r.Silo != nil {
+		need("silo")
+	}
+	for _, id := range r.Tiles {
+		if !strings.HasPrefix(id, "pkg:") && (id != "tumbletv" || r.ChanMesh == nil) {
+			need(id)
+		}
+	}
+	if len(want) > 0 {
+		log("==> Installing what this setup needs")
+		if _, err := installCatalogApps(a, want, false, false, log); err != nil {
+			fail("apps", err)
+		}
+	}
+
+	if r.VPN != nil {
+		log("==> Home tunnel")
+		if err := setupTunnel(a, info, name, *r.VPN, r.Silo, log); err != nil {
+			fail("tunnel", err)
+		} else {
+			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.VPN; s.VPN = &v })
+		}
+	}
+
+	if r.ChanMesh != nil {
+		log("==> Live TV")
+		if err := setupLivePlayer(a, info, *r.ChanMesh, log); err != nil {
+			fail("live TV", err)
+		} else {
+			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
+		}
+	}
+
+	if r.Silo != nil {
+		log("==> Silo")
+		login := siloLogin{URL: strings.TrimSpace(r.Silo.URL), Username: strings.TrimSpace(r.Silo.Username), Password: r.Silo.Password}
+		if login.Password == "" {
+			setupMu.Lock()
+			saved := readSetups()[setupKey(info.Serial)]
+			setupMu.Unlock()
+			if saved.SiloURL == login.URL && saved.SiloUser == login.Username {
+				login.Password = decryptSecret(saved.SiloPass)
+			}
+		}
+		err := signInSilo(a, login, log)
+		if err == nil || login.Password != "" {
+			_ = updateSetup(info.Serial, func(s *savedSetup) {
+				s.SiloURL, s.SiloUser, s.SiloPass = login.URL, login.Username, encryptSecret(login.Password)
+			})
+		}
+		if err != nil {
+			fail("Silo", err)
+		}
+	}
+
+	if r.Theme != nil {
+		log("==> Home screen")
+		if err := setupHome(a, *r.Theme, r.Tiles, r.Names, do, log); err != nil {
+			fail("home screen", err)
+		} else {
+			_ = updateSetup(info.Serial, func(s *savedSetup) { t := *r.Theme; s.Theme, s.Tiles, s.Names = &t, r.Tiles, r.Names })
+			if ok, _ := packageInstalledForUser(a, "tv.vanilla.live"); ok {
+				if err := sendPlayerStyle(a, "Slate", r.Theme.playerAccent(), false); err != nil {
+					log("  ! Live TV keeps its own colours: this TumbleTV build has no Slate look yet")
+				} else {
+					log("  + Live TV colours match the home screen")
+				}
+			}
+		}
+	}
+
+	if r.Reboot {
+		log("==> Restarting the box")
+		time.Sleep(8 * time.Second)
+		if out, err := a.run(20*time.Second, "reboot"); err != nil {
+			fail("restart", fmt.Errorf("%v %s", err, strings.TrimSpace(out)))
+		} else if err := waitForBox(a, log); err != nil {
+			fail("restart", err)
+		} else if r.VPN != nil {
+			up := false
+			for i := 0; i < 20 && !up; i++ {
+				time.Sleep(3 * time.Second)
+				up = tunnelUp(a)
+			}
+			if up {
+				log("  + tunnel came back on by itself after the restart")
+			} else {
+				fail("tunnel", errors.New("the tunnel did not come back after the restart"))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return warningErr("setup finished with problems: " + strings.Join(problems, "; "))
+	}
+	log("Done.")
+	return nil
+}
+
+func waitForBox(a ADB, log logger) error {
+	time.Sleep(20 * time.Second)
+	for i := 0; i < 40; i++ {
+		_, _ = adbConnect(ADB{path: a.path}, a.target)
+		if out, err := a.sh("getprop", "sys.boot_completed"); err == nil && strings.TrimSpace(out) == "1" {
+			log("  + the box is back")
+			time.Sleep(6 * time.Second)
+			return nil
+		}
+		time.Sleep(5 * time.Second)
+	}
+	return errors.New("the box did not come back within four minutes")
+}
+
+func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, log logger) error {
+	state := loadState()
+	wg, err := newWGEasy(state.VPN)
+	if err != nil {
+		return err
+	}
+	setupMu.Lock()
+	saved := readSetups()[setupKey(info.Serial)]
+	setupMu.Unlock()
+	var peer wgPeer
+	found := false
+	if saved.PeerID != "" {
+		if peer, found, err = wg.peer(saved.PeerID); err != nil {
+			return err
+		}
+		if found {
+			log("  reusing this box's existing peer %q", peer.Name)
+		}
+	}
+	if !found {
+		peerName := "Gander " + name
+		if peer, err = wg.create(peerName); err != nil {
+			return err
+		}
+		log("  + created peer %q", peer.Name)
+		if err := updateSetup(info.Serial, func(s *savedSetup) { s.PeerID, s.PeerName = peer.ID, peer.Name }); err != nil {
+			return err
+		}
+	}
+	conf, err := wg.config(peer.ID)
+	if err != nil {
+		return err
+	}
+	probe := privateHost(state.ChanMesh.URL)
+	if v.Route == "home" {
+		extra := []string{probe, state.VPN.HomeHosts}
+		if silo != nil {
+			extra = append(extra, privateHost(silo.URL))
+		}
+		routes, err := homeRoutes(extra...)
+		if err != nil {
+			return err
+		}
+		if conf, err = splitTunnel(conf, routes); err != nil {
+			return err
+		}
+		log("  only home addresses use the tunnel: %s", strings.Join(routes, ", "))
+	} else {
+		log("  everything on this box uses the tunnel")
+	}
+	lockdown := v.Lockdown
+	if err := installTunnel(a, conf, false, log); err != nil {
+		return err
+	}
+	// Prove the tunnel carries traffic before anything depends on it.
+	connected := false
+	for i := 0; i < 8 && !connected; i++ {
+		time.Sleep(2 * time.Second)
+		if probe != "" {
+			_, _ = a.sh("ping", "-c", "1", "-W", "2", probe)
+		}
+		if p, ok, err := wg.peer(peer.ID); err == nil && ok && p.LatestHandshakeAt != "" {
+			connected = true
+		}
+	}
+	if !connected {
+		if lockdown {
+			log("  ! traffic outside the tunnel was left allowed, because the tunnel is not proven yet")
+		}
+		return warningErr("the tunnel is installed and always on, but the home server has not seen it connect yet. From inside the home network this depends on the router; test it from another network")
+	}
+	log("  + the home server sees this box through the tunnel")
+	if lockdown {
+		_, _ = a.sh("settings", "put", "secure", "always_on_vpn_lockdown", "1")
+		log("  + traffic outside the tunnel is blocked")
+	}
+	return nil
+}
+
+func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, log logger) error {
+	app, ok := catalogAppByID("tumbletv")
+	if !ok || !app.Enabled || app.PackageName == "" {
+		return errors.New("TumbleTV is not in the app catalog")
+	}
+	if v.Preview {
+		app.Prerelease = true
+	}
+	if err := installBuild(a, app, log); err != nil {
+		return err
+	}
+	user := cleanID(v.User)
+	if err := mutateState(func(s *AppState) error {
+		for i := range s.Boxes {
+			if s.Boxes[i].ID == info.Target {
+				s.Boxes[i].ChanMeshUser = user
+				return nil
+			}
+		}
+		return errors.New("this box is not in the inventory")
+	}); err != nil {
+		return err
+	}
+	box, _ := boxByID(info.Target)
+	if !loadState().ChanMesh.AutoSync {
+		return errors.New("switch on ChanMesh sign-in under Integrations first")
+	}
+	return configureChanmeshPlayer(a, box, app, app.PackageName, log)
+}
+
+// homeLauncher is the launcher Box setup installs: the Gander build when the
+// catalog offers it, otherwise standard QLauncher.
+func homeLauncher() CatalogApp {
+	for _, id := range []string{"gander-launcher", "qlauncher"} {
+		if app, ok := catalogAppByID(id); ok && app.Enabled && app.PackageName != "" {
+			return app
+		}
+	}
+	return CatalogApp{}
+}
+
+func setupHome(a ADB, t slateTheme, ids []string, names map[string]string, do func(string, ...string) error, log logger) error {
+	launcher := homeLauncher()
+	if launcher.PackageName == "" {
+		return errors.New("QLauncher is not in the app catalog")
+	}
+	pkg := launcher.PackageName
+	if present, _ := packageInstalledForUser(a, pkg); !present {
+		return errors.New("QLauncher is not installed")
+	}
+	if resolvedHomePackage(a) != pkg && foregroundHome(a) != pkg {
+		if err := prepareQLauncher(a, pkg, do, log); err != nil {
+			return fmt.Errorf("launcher first run: %v", err)
+		}
+		if err := forceHome(a, pkg, do, false, launcher.SetupAutomation, log); err != nil {
+			return err
+		}
+		log("  + QLauncher is the home screen")
+	}
+	if version, _ := a.sh("dumpsys", "package", pkg); t.Clock == "left" && !strings.Contains(version, "-gander.") {
+		log("  ! this box has the standard QLauncher, which always shows the clock on the right. Uninstall it and deploy again to get the Gander build")
+	}
+	tiles := []slateTile{}
+	for _, id := range ids {
+		tile, pkg, title := id, "", ""
+		if own, ok := strings.CutPrefix(id, "pkg:"); ok {
+			pkg, title = own, appLabel(own)
+			tile = "p" + recipientKey("tile:" + own)[:12]
+		} else {
+			app, _ := catalogAppByID(id)
+			pkg, title = app.PackageName, app.Name
+			if tileNames[id] != "" {
+				title = tileNames[id]
+			}
+		}
+		if strings.TrimSpace(names[id]) != "" {
+			title = strings.TrimSpace(names[id])
+		}
+		component := launchComponent(a, pkg)
+		if component == "" {
+			log("  ! %s is not installed, so it is left off the home row", title)
+			continue
+		}
+		tiles = append(tiles, slateTile{ID: tile, Name: title, Component: component})
+	}
+	backup, err := buildSlate(t, tiles, log)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(backup))
+	return importSlate(a, pkg, backup, log)
+}
+
+// foregroundHome reports which app answers the Home button right now.
+func foregroundHome(a ADB) string {
+	_, _ = a.sh("input", "keyevent", "KEYCODE_WAKEUP")
+	_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
+	time.Sleep(2500 * time.Millisecond)
+	return foregroundPackage(a)
+}
+
+// revokeSetupTunnel deletes a box's peer on the VPN manager and, when the
+// box is reachable, takes the tunnel off it.
+func revokeSetupTunnel(address string, log logger) error {
+	bench.Lock()
+	defer bench.Unlock()
+	setupMu.Lock()
+	all := readSetups()
+	setupMu.Unlock()
+	key := ""
+	for k, s := range all {
+		if s.Address == normalizeTarget(address) {
+			key = k
+		}
+	}
+	if key == "" || all[key].PeerID == "" {
+		return errors.New("Gander has not created a tunnel for this box")
+	}
+	wg, err := newWGEasy(loadState().VPN)
+	if err != nil {
+		return err
+	}
+	if _, found, err := wg.peer(all[key].PeerID); err != nil {
+		return err
+	} else if found {
+		if err := wg.remove(all[key].PeerID); err != nil {
+			return err
+		}
+		log("  + peer %q deleted on the VPN manager", all[key].PeerName)
+	} else {
+		log("  the peer was already gone on the VPN manager")
+	}
+	setupMu.Lock()
+	all = readSetups()
+	rec := all[key]
+	rec.PeerID, rec.PeerName, rec.VPN = "", "", nil
+	all[key] = rec
+	err = writeSetups(all)
+	setupMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if a, err := connect(address, func(string) {}); err == nil {
+		removeTunnel(a)
+		log("  + tunnel removed from the box")
+	} else {
+		log("  the box is not reachable; its tunnel profile no longer works and can be removed next time it is home")
+	}
+	return nil
+}
+
+func registerSetup(m *http.ServeMux) {
+	m.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		state := loadState()
+		setupMu.Lock()
+		all := readSetups()
+		setupMu.Unlock()
+		saved := map[string]any{}
+		for _, s := range all {
+			saved[s.Address] = map[string]any{"name": s.Name, "theme": s.Theme, "tiles": s.Tiles, "names": s.Names, "vpn": s.VPN, "peerName": s.PeerName,
+				"chanmesh": s.ChanMesh, "siloUrl": s.SiloURL, "siloUser": s.SiloUser, "siloSaved": s.SiloPass != "", "updatedAt": s.UpdatedAt}
+		}
+		_, themeErr := slateDir()
+		writeJSON(w, map[string]any{
+			"scenes": slateScenes, "defaults": defaultSlate(), "themes": themeErr == nil,
+			"vpnReady":      strings.TrimSpace(state.VPN.URL) != "" && state.VPN.Password != "",
+			"chanmeshReady": strings.TrimSpace(state.ChanMesh.URL) != "" && state.ChanMesh.Password != "" && state.ChanMesh.AutoSync,
+			"saved":         saved,
+		})
+	})
+	m.HandleFunc("POST /api/setup/apps", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Address string }
+		if err := decodeBody(r, &req); err != nil || strings.TrimSpace(req.Address) == "" {
+			writeErr(w, errors.New("pick a box"))
+			return
+		}
+		if !bench.TryLock() {
+			writeErr(w, errors.New("Gander is busy with another box job; try again when it finishes"))
+			return
+		}
+		defer bench.Unlock()
+		a, err := connect(req.Address, func(string) {})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		apps, err := boxOwnApps(a)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"apps": apps})
+	})
+	m.HandleFunc("POST /api/setup/deploy", func(w http.ResponseWriter, r *http.Request) {
+		var req setupRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+			writeErr(w, errors.New("could not read the setup"))
+			return
+		}
+		if err := req.check(); err != nil {
+			writeErr(w, err)
+			return
+		}
+		opJSON(w, startOperation("box-setup", func(log logger) error { return runSetup(req, log) }))
+	})
+	m.HandleFunc("POST /api/setup/revoke", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Address string }
+		if err := decodeBody(r, &req); err != nil || strings.TrimSpace(req.Address) == "" {
+			writeErr(w, errors.New("pick a box"))
+			return
+		}
+		opJSON(w, startOperation("tunnel-revoke", func(log logger) error { return revokeSetupTunnel(req.Address, log) }))
+	})
+	m.HandleFunc("GET /api/settings/vpn", func(w http.ResponseWriter, r *http.Request) {
+		v := loadState().VPN
+		writeJSON(w, map[string]any{"url": v.URL, "homeHosts": v.HomeHosts, "saved": v.Password != ""})
+	})
+	m.HandleFunc("POST /api/settings/vpn", func(w http.ResponseWriter, r *http.Request) {
+		var in VPNSettings
+		if err := decodeBody(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		in.URL = strings.TrimRight(strings.TrimSpace(in.URL), "/")
+		if _, err := homeRoutes(in.HomeHosts); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := mutateState(func(s *AppState) error {
+			if in.Password == "" && in.URL == s.VPN.URL {
+				in.Password = s.VPN.Password
+			}
+			s.VPN = in
+			return nil
+		}); err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("POST /api/settings/vpn/test", func(w http.ResponseWriter, r *http.Request) {
+		wg, err := newWGEasy(loadState().VPN)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		peers, err := wg.peers()
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "peers": len(peers)})
+	})
+}
