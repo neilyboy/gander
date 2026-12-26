@@ -4,12 +4,26 @@ import './setup.css'
 import BaselineCard from './Baseline'
 
 type Theme={scene:string;tone:string;shape:string;size:string;names:boolean;clock:string}
+const sceneAccent:Record<string,string>={ridge:'#B5D6F2',shore:'#88DED8',valley:'#BEDDA2',sienna:'#FFBC91',orbit:'#CABBFF',boreal:'#91E5BC'}
+function PlayerPreview({theme,now}:{theme:Theme;now:Date}){
+ const [category,categorySet]=useState('All')
+ const shows=[['Explore','A walk through the valley','Wild coast'],['Sports','Weekend highlights','Postgame'],['Culture','Inside the studio','Music hour']]
+ const accent=theme.tone==='color'?sceneAccent[theme.scene]:theme.tone==='light'?'#DAE4F1':'#F1F2F4'
+ const clock=<time>{now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</time>
+ return <div className={'tvPreview guideMock '+theme.tone+' '+theme.size+' '+theme.shape} style={{'--guideAccent':accent} as React.CSSProperties}>
+  <img className="wall" src={'/slate/'+theme.scene+'.jpg'} alt=""/><div className="veil"/>
+  <div className="guideTop">{theme.clock==='left'&&clock}<b>Live TV</b><span>Guide</span><span>Favorites</span><span>Search</span>{theme.clock==='right'&&clock}</div>
+  <div className="guideTitle"><small>NOW PLAYING</small><strong>{(shows.find(r=>r[0]===category)||shows[0])[1]}</strong></div>
+  <div className="guideFilters">{['All',...shows.map(r=>r[0])].map(c=><button type="button" key={c} aria-pressed={c===category} onClick={()=>categorySet(c)}>{c}</button>)}</div>
+  <div className="guideRows">{shows.filter(r=>category==='All'||r[0]===category).map(r=><div key={r[0]}>{r.map(x=><span key={x}>{x}</span>)}</div>)}</div>
+ </div>
+}
 type Saved={name?:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};peerName?:string;chanmesh?:{user:string;preview:boolean};siloUrl?:string;siloUser?:string;siloSaved?:boolean;updatedAt?:number}
 type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;chanmeshReady:boolean;saved:Record<string,Saved>}
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
-type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
+type BoxTemplate={name:string;theme?:Theme;tiles?:string[];extras?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
 type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[]}
 type AuditRow={name:string;report?:Audit;error?:string;layout:string}
 const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
@@ -88,7 +102,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [theme,setTheme]=useState<Theme>({scene:'ridge',tone:'dark',shape:'circle',size:'s',names:true,clock:'left'})
  const [tiles,setTiles]=useState<Tile[]>([{id:'tumbletv',name:'Live TV'},{id:'electriceel',name:'YouTube'}])
  const [found,setFound]=useState<Tile[]>([])
+ const [extras,setExtras]=useState<string[]>([])
+ const [appFilter,filterApps]=useState('')
  const [focus,setFocus]=useState(0)
+ const [screen,setScreen]=useState('home')
  const [vpn,setVpn]=useState(false)
  const [route,setRoute]=useState('home')
  const [lockdown,setLockdown]=useState(false)
@@ -130,6 +147,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
+  setExtras([]);filterApps('')
   setLayoutOnly(false)
   setPin('')
   setCleanup(false);setRows([])
@@ -155,6 +173,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   setPin(p.household?baselineKey:'')
   setLayoutOnly(false)
   setCleanup(!!p.cleanup)
+  setExtras(p.extras||[]);filterApps('')
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
   setVpn(!!p.vpn);setRoute(p.vpn?.route||'home');setLockdown(!!p.vpn?.lockdown)
@@ -167,7 +186,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   const exists=profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())
   if((remove||exists)&&!confirm((remove?'Remove':'Replace')+' profile “'+name+'”? This does not change any TV.'))return
   const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup,household:!!pin}
-  if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
+  if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.extras=extras;profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
   if(vpn)profile.vpn={route,lockdown:route==='all'&&lockdown}
   setBusy(true)
   try{
@@ -177,13 +196,15 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   }catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
  const choices:Tile[]=[...catalog.map(a=>({id:a.id,name:builtIn[a.id]||a.name,label:a.name})),...found].filter(c=>!tiles.some(t=>t.id===c.id))
- const add=(t:Tile)=>tiles.length<12&&setTiles([...tiles,t])
+ const add=(t:Tile)=>{if(tiles.length>=12)return;setExtras(old=>old.filter(id=>id!==t.id));setTiles([...tiles,t]);setFocus(tiles.length);setScreen('home')}
+ const matchesApp=(c:Tile)=>[c.id,c.name,c.label].join(' ').toLowerCase().includes(appFilter.toLowerCase().trim())
  const drop=(i:number)=>{setTiles(tiles.filter((_,n)=>n!==i));setFocus(0)}
  const move=(i:number,by:number)=>{const j=i+by;if(j<0||j>=tiles.length)return;const next=[...tiles];[next[i],next[j]]=[next[j],next[i]];setTiles(next);setFocus(j)}
  const rename=(i:number,name:string)=>setTiles(tiles.map((t,n)=>n===i?{...t,name}:t))
  // Silo on the home row follows the Silo switch unless it was placed by hand.
  function toggleSilo(on:boolean){
   setSilo(on)
+  if(on)setExtras(old=>old.filter(id=>id!=='silo'))
   setTiles(t=>on&&!t.some(x=>x.id==='silo')&&t.length<12?[...t.slice(0,1),{id:'silo',name:'Silo'},...t.slice(1)]:!on?t.filter(x=>x.id!=='silo'):t)
  }
  async function scan(){
@@ -192,8 +213,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   try{const r=await api('/api/setup/apps',{address:target});setFound((r.apps||[]).map((a:{id:string;name:string;off?:boolean})=>({id:a.id,name:a.name,label:a.off?`${a.name} (switched off, turns back on)`:a.name})));notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
   catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
- const preserve=layoutOnly&&look&&!!pin
- const pinQuery={address:target,baseline:pin,home:look,player:(!preserve&&live)||(look&&tiles.some(t=>t.id==='tumbletv')),silo:(!preserve&&silo)||(look&&tiles.some(t=>t.id==='silo')),pair:!preserve&&silo,youTube:look&&tiles.some(t=>t.id==='electriceel')}
+ const preserve=layoutOnly
+ const selectedApp=(id:string)=>look&&(tiles.some(t=>t.id===id)||extras.includes(id))
+ const pinQuery={address:target,baseline:pin,home:look,player:(!preserve&&live)||selectedApp('tumbletv'),silo:(!preserve&&silo)||selectedApp('silo'),pair:!preserve&&silo,youTube:selectedApp('electriceel')}
  const pinKey=JSON.stringify(pinQuery)
  useEffect(()=>reportPins(undefined),[pinKey])
  async function checkBuilds(){
@@ -202,6 +224,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   catch(e){reportPins({key:pinKey,lines:[(e as Error).message]})}finally{checkBusy(false)}
  }
  const problems:string[]=[]
+ if(preserve&&(!pin||!look))problems.push('Restore household builds and Home, or explicitly clear Keep accounts.')
  if(!target)problems.push('Pick a box.')
  if(pin&&pin!==baselineKey)problems.push('Household builds changed. Reload the profile or reselect household builds.')
  if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
@@ -220,7 +243,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   const body:any={address:target,reboot:!onlySilo&&reboot}
   if(!onlySilo&&pin)body.baseline=pin
   if(!onlySilo&&cleanup)body.cleanup=true
-  if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
+  if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);body.extras=extras;if(Object.keys(names).length)body.names=names}
   if(!preserve&&!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
   if(!preserve&&!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
   if(!preserve&&silo)body.silo={url:siloUrl.trim()}
@@ -267,22 +290,23 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <small>Saving never deploys. Unchecked services are left alone. For standalone boxes use <button className="link" onClick={()=>openTab('family')}>Friends &amp; Family</button>.</small>
     </section>
     <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onBaseline={setBaselineKey} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
-    {pin&&<section className="card"><h2>Household build check</h2>
-     {look&&<label className="check"><input type="checkbox" checked={layoutOnly} onChange={e=>setLayoutOnly(e.target.checked)}/>Keep accounts and tunnel unchanged</label>}
+    {(pin||preserve)&&<section className="card"><h2>Household build check</h2>
+     {(look||preserve)&&<label className="check"><input type="checkbox" checked={layoutOnly} onChange={e=>setLayoutOnly(e.target.checked)}/>Keep accounts and tunnel unchanged</label>}
      <p>Compare saved files with the selected TV without installing or opening apps. Deploy checks again.</p>
-     <button type="button" disabled={busy||checkingPins||!target||(!look&&!live)} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
+     <button type="button" disabled={!pin||busy||checkingPins||!target||(!look&&(!live||preserve))} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
      <div role="status">{pinReport?.key===pinKey&&pinReport.lines.map(line=><p key={line}>{line}</p>)}</div>
     </section>}
     <section className="card">
      <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
      {look&&<>
-      <div className={cls}>
+      <Seg label="Scene preview" value={screen} items={[[ 'home','QLauncher'],['player','TumbleTV']]} set={setScreen}/>
+      {screen==='player'?<><PlayerPreview theme={theme} now={now}/><small>Sample guide only. Try a category to check contrast. No TV or service connection.</small></>:<div className={cls}>
        <img className="wall" src={`/slate/${theme.scene}.jpg`} alt=""/>
        <div className="veil"/>
        <div className="top"><div className="clock"><time>{now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'')}</time><small>{now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})}</small></div></div>
        <div className="dock">{tiles.map((t,i)=><button type="button" key={t.id} className={'app'+(i===focus?' on':'')} onClick={()=>setFocus(i)} aria-label={t.name}>
         <span className="tile">{glyphs.includes(t.id)?<i style={{WebkitMaskImage:`url(/slate/${t.id}.png)`,maskImage:`url(/slate/${t.id}.png)`}}/>:<b>{initials(t.name||'?')}</b>}</span><em>{t.name}</em></button>)}</div>
-      </div>
+      </div>}
       <p className="pick">Your pick: <b>{[title(theme.scene),options.tone.find(o=>o[0]===theme.tone)?.[1],options.shape.find(o=>o[0]===theme.shape)?.[1],options.size.find(o=>o[0]===theme.size)?.[1],'names '+(theme.names?'shown':'hidden'),'clock '+theme.clock].join(' · ')}</b></p>
       <div className="controls">
        <Seg label="Tone" value={theme.tone} items={options.tone} set={tone=>setTheme({...theme,tone})}/>
@@ -296,7 +320,12 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <h3>Home row</h3>
       <p className="muted">Left to right, as it appears on the TV. Select an app to rename or move it.</p>
       {tiles[focus]&&<div className="tileEdit"><input aria-label="Name on the home row" maxLength={24} value={tiles[focus].name} onChange={e=>rename(focus,e.target.value)}/><button type="button" aria-label="Move left" disabled={focus===0} onClick={()=>move(focus,-1)}><ArrowLeft size={16}/></button><button type="button" aria-label="Move right" disabled={focus===tiles.length-1} onClick={()=>move(focus,1)}><ArrowRight size={16}/></button><button type="button" aria-label="Take off the home row" onClick={()=>drop(focus)}><X size={16}/></button></div>}
-      <div className="tileChoices">{choices.map(c=><button type="button" key={c.id} onClick={()=>add({id:c.id,name:c.name})}>+ {c.label||c.name}</button>)}<button type="button" className="ghost" disabled={busy||!target} onClick={scan}><Search size={15}/> Find apps already on this box</button></div>
+      <label>App library · {tiles.length}/12 on Home<input type="search" placeholder="Search installed and catalog apps" value={appFilter} onChange={e=>filterApps(e.target.value)}/></label>
+      <div className="tileChoices">{choices.filter(matchesApp).map(c=><button type="button" disabled={tiles.length>=12} key={c.id} onClick={()=>add({id:c.id,name:c.name})}>+ {c.label||c.name}</button>)}<button type="button" className="ghost" disabled={busy||!target} onClick={scan}><Search size={15}/> Find apps already on this box</button></div>
+      <details className="optionalApps"><summary>Install without a Home tile · {extras.length} selected</summary>
+       <p className="muted">Optional catalog apps only. Removing a selection does not uninstall an app. Adding its Home tile moves it out of this list.</p>
+       {choices.filter(c=>!c.id.startsWith('pkg:')&&c.id!=='tumbletv'&&!(silo&&c.id==='silo')&&(matchesApp(c)||extras.includes(c.id))).map(c=><label key={c.id} className="check"><input type="checkbox" checked={extras.includes(c.id)} disabled={!extras.includes(c.id)&&extras.length>=12} onChange={e=>setExtras(e.target.checked?[...extras,c.id]:extras.filter(id=>id!==c.id))}/>{c.label||c.name}</label>)}
+      </details>
      </>}
     </section>
    </div>
@@ -348,6 +377,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <ul className="plan">
       {pin&&<li>Approved household builds · no replacements</li>}
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
+      {look&&extras.length>0&&<li>Install only: {extras.map(nameOf).join(', ')}</li>}
       {cleanup&&<li>Disable eligible factory extras</li>}
       {preserve&&<li>Keep accounts and tunnel unchanged</li>}
       {!preserve&&vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}

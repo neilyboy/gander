@@ -39,6 +39,21 @@
 .tvPreview .app.on .tile{background:var(--ftile);color:var(--ficon);transform:scale(1.07)}
 .tvPreview .app.on em{opacity:1}
 .tvPreview.nonames .app em{display:none}
+.setup .ctl:has([aria-label="Scene preview"]){margin:10px 0 14px;flex-wrap:wrap}
+.setup .guideMock{color:#f1f2f4;background:#101319;display:flex;flex-direction:column;gap:1.6cqw;padding:3.4cqw 4cqw;box-sizing:border-box}
+.guideMock .wall{opacity:.22}.guideMock.light .wall{opacity:.46}.guideMock.color .wall{opacity:.38}
+.guideMock .veil{background:linear-gradient(#101319aa,#10131938,#101319ef)}
+.guideTop,.guideFilters{display:flex;align-items:center;gap:1cqw;font-size:2cqw}
+.guideTop span,.guideTop b,.setup .guideFilters button{padding:.85cqw 1.8cqw;border-radius:.8cqw}
+.guideMock.circle .guideTop span,.guideMock.circle .guideTop b,.setup .guideMock.circle .guideFilters button{border-radius:99px}
+.guideTop time{font-size:2.6cqw;margin-right:2cqw}.guideTop time:last-child{margin-left:auto;margin-right:0}
+.guideTitle{padding:2cqw 1cqw;display:grid;gap:.5cqw}.guideTitle small{color:var(--guideAccent);letter-spacing:.14em;font-size:1.4cqw}.guideTitle strong{font-size:3.8cqw}
+.setup .guideFilters button{border:0;background:#ffffff17;color:white;font-size:1.9cqw;min-height:0}
+.setup .guideMock.m .guideFilters button{padding:1cqw 2.5cqw}.setup .guideMock.l .guideFilters button{padding:1.25cqw 3.2cqw}
+.guideTop b,.setup .guideFilters button[aria-pressed=true]{background:var(--guideAccent);color:#12151b}
+.guideRows>div{display:grid;grid-template-columns:22% 42% 1fr;gap:.5cqw;margin:.5cqw 0}
+.guideRows span{background:#ffffff10;border-radius:.6cqw;font-size:1.95cqw;padding:1.55cqw 1.4cqw}
+.guideRows>div:first-child span:nth-child(2){background:#ffffff26;box-shadow:inset .4cqw 0 var(--guideAccent)}
 .tvPreview.s{--w:8.6cqw}.tvPreview.m{--w:10.6cqw}.tvPreview.l{--w:13cqw}
 .tvPreview.dark{--fg:#f1f2f4;--tile:rgba(15,16,19,.62);--edge:rgba(255,255,255,.07);--ftile:#f1f2f4;--ficon:#101215;--veil:linear-gradient(rgba(10,11,13,.38),rgba(10,11,13,.2) 42%,rgba(10,11,13,.72))}
 .tvPreview.dark .wall{filter:grayscale(1) brightness(.6) contrast(1.18)}
@@ -67,6 +82,10 @@
 .tileEdit input{flex:1;min-width:0}
 .tileEdit button{padding:8px 10px}
 .setup .tileChoices{max-height:none}
+.setup .tvPreview .dock{overflow-x:auto;padding:1.2cqw 3cqw 1.2cqw .5cqw;scrollbar-width:thin;scroll-snap-type:x proximity}
+.setup .dock .app{scroll-snap-align:center}
+.setup .optionalApps{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.setup .optionalApps summary{cursor:pointer;color:var(--accent);font-size:14px}
 @media(max-width:1060px){.setupGrid{grid-template-columns:100%}.setup .deployCard{position:static}}
 .fleetAudit{margin:18px 0;border-block:1px solid var(--line);padding:4px 0 16px}
 .auditItem{display:grid;gap:5px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}

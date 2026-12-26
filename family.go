@@ -127,6 +127,25 @@ func familyConnect(raw string) (ADB, BoxInfo, error) {
 }
 func familyDisconnect(a ADB) { _, _ = (ADB{path: a.path}).run(10*time.Second, "disconnect", a.target) }
 
+// A handoff is a local inventory comparison, never a sign-in test.
+type handoffSummary struct {
+	Missing        []string
+	Home, Fallback bool
+	Factory        int
+	Free           int64
+}
+
+func handoffReport(saved recipient, catalog []CatalogApp, on map[string]bool, home, fallback bool, factory int, free int64) handoffSummary {
+	report := handoffSummary{Missing: []string{}, Home: !saved.Home || home, Fallback: fallback, Factory: factory, Free: free}
+	for _, id := range saved.Apps {
+		pkg := tilePackage(id, catalog)
+		if pkg == "" || !on[pkg] {
+			report.Missing = append(report.Missing, id)
+		}
+	}
+	return report
+}
+
 func registerFamily(mux *http.ServeMux) {
 	registerRecipients(mux)
 	registerRemote(mux)
@@ -190,7 +209,25 @@ func registerFamily(mux *http.ServeMux) {
 			return
 		}
 		df, _ := a.sh("df", "-k", "/data")
-		writeJSON(w, map[string]any{"model": info.Model, "android": info.Android, "fingerprint": key, "sweep": list, "free": freeMiB(df), "known": book.Devices[recipientKey(info.Serial)]})
+		known := book.Devices[recipientKey(info.Serial)]
+		var handoff *handoffSummary
+		if len(known.Apps) > 0 {
+			catalog := loadState().Catalog
+			keep, e := sweepKeep(known.Apps, catalog)
+			if e != nil {
+				writeErr(w, errors.New("review changed recipient catalog"))
+				return
+			}
+			route := managedHomeRoute(a, resolvedHomePackage(a), matchLauncher)
+			result := handoffReport(known, catalog, on, route, stockFallback(a), len(classifySweep(info, on, keep).Default), freeMiB(df))
+			handoff = &result
+		}
+		if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+			writeErr(w, errors.New("TV identity changed during inspection"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"model": info.Model, "android": info.Android, "fingerprint": key, "sweep": list, "free": freeMiB(df), "known": known, "handoff": handoff})
 	})
 	mux.HandleFunc("POST /api/family/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req familyRequest
@@ -244,6 +281,9 @@ func registerFamily(mux *http.ServeMux) {
 				return err
 			}
 			o.Remove = nil // Clean only after installing and verifying the replacements.
+			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+				return errors.New("TV identity changed before provisioning")
+			}
 			if err := recordRecipient(info, req, "Needs verification", free); err != nil {
 				return err
 			}
@@ -251,9 +291,13 @@ func registerFamily(mux *http.ServeMux) {
 			if err := provisionConnected(a, info, o, true, func(string, ...any) {}); err != nil {
 				return warningErr("Setup incomplete. Check installed apps and Home on the TV before handoff.")
 			}
+			enabled, e := sweepEnabled(a)
+			if e != nil || adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+				return warningErr("Check the main TV profile and identity before handoff.")
+			}
 			for _, id := range req.Apps {
 				app, ok := catalogAppByID(id)
-				if !ok || app.PackageName == "" {
+				if !ok || app.PackageName == "" || !enabled[app.PackageName] {
 					return warningErr("Check app installation on the TV.")
 				}
 				if present, e := packageInstalledForUser(a, app.PackageName); e != nil || !present {
@@ -262,9 +306,8 @@ func registerFamily(mux *http.ServeMux) {
 				log("Verified: %s", id)
 			}
 			if req.Home {
-				role, _ := a.sh("cmd", "role", "get-role-holders", "android.app.role.HOME")
-				if !slices.Contains(strings.Fields(role), "org.cygnusx1.qlauncher") && resolvedHomePackage(a) != "org.cygnusx1.qlauncher" {
-					return warningErr("Check QLauncher Home on the TV.")
+				if !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) || !stockFallback(a) {
+					return warningErr("Check QLauncher and stock fallback before cleanup.")
 				}
 			}
 			status, err := finishSweep(a, info, keep, req.Remove, log)
@@ -282,7 +325,7 @@ func registerFamily(mux *http.ServeMux) {
 				if err := stageLayout(a, *req.Design); err != nil {
 					return warningErr("Apps prepared. Layout not confirmed: " + err.Error())
 				}
-				if req.Design.Player == "tumbletv" && slices.Contains(req.Design.Order,"tumbletv") {
+				if req.Design.Player == "tumbletv" && slices.Contains(req.Design.Order, "tumbletv") {
 					if err := sendPlayerStyle(a, req.Design.Palette, req.Design.Accent, false); err != nil {
 						log("TumbleTV colors unconfirmed. Use the in-app appearance picker.")
 					} else {

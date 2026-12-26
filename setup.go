@@ -19,6 +19,7 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
+	Extras     []string          `json:"extras,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
 	Reviewed   []string          `json:"reviewed,omitempty"`
 	Cleanup    bool              `json:"cleanup,omitempty"`
@@ -104,6 +105,26 @@ func updateSetup(serial string, fn func(*savedSetup)) error {
 }
 
 func (r setupRequest) check() error {
+	if len(r.Extras) > 0 {
+		if r.Theme == nil || len(r.Extras) > 12 {
+			return errors.New("select Home and up to twelve install-only apps")
+		}
+		seen := map[string]bool{}
+		for _, id := range r.Tiles {
+			if pkg, ok := strings.CutPrefix(id, "pkg:"); ok {
+				seen[pkg] = true
+			} else if app, ok := catalogAppByID(id); ok {
+				seen[app.PackageName] = true
+			}
+		}
+		for _, id := range r.Extras {
+			app, ok := catalogAppByID(id)
+			if !ok || !app.Enabled || app.Kind == "launcher" || app.Kind == "utility" || !packageName.MatchString(app.PackageName) || seen[app.PackageName] || oneOf(id, r.Tiles...) || oneOf(id, "tumbletv", "qlauncher", "gander-launcher", "wireguard") || id == "silo" && r.Silo != nil {
+				return errors.New("review duplicate or unavailable install-only app")
+			}
+			seen[app.PackageName] = true
+		}
+	}
 	if r.Baseline != "" && (r.PlayerOnly != nil || (r.Theme == nil && r.ChanMesh == nil) || (r.ChanMesh != nil && r.ChanMesh.Preview)) {
 		return errors.New("use household builds with Home or Live TV, without preview updates")
 	}
@@ -408,7 +429,7 @@ func runSetup(r setupRequest, log logger) error {
 	if r.VPN != nil {
 		need("wireguard", "tv-file-picker")
 	}
-	for _, id := range r.Tiles {
+	for _, id := range append(append([]string{}, r.Tiles...), r.Extras...) {
 		if id == "silo" && r.Silo != nil {
 			continue
 		}
@@ -421,6 +442,13 @@ func runSetup(r setupRequest, log logger) error {
 		if _, err := installCatalogApps(a, want, false, false, log); err != nil {
 			return fmt.Errorf("apps: %w", err)
 		}
+	}
+	for _, id := range r.Extras {
+		app, _ := catalogAppByID(id)
+		if ok, e := packageInstalledForUser(a, app.PackageName); !ok || e != nil {
+			return errors.New("check install-only apps before continuing")
+		}
+		log("  + Installed off the Home row: %s", app.Name)
 	}
 
 	if r.VPN != nil {
@@ -467,7 +495,7 @@ func runSetup(r setupRequest, log logger) error {
 		if len(problems) > 0 {
 			return errors.New("earlier setup steps failed; cleanup and restart skipped")
 		}
-		if err := cleanupSetup(a, box, r.Tiles, nil, log); err != nil {
+		if err := cleanupSetup(a, box, append(append([]string{}, r.Tiles...), r.Extras...), nil, log); err != nil {
 			return fmt.Errorf("factory cleanup: %w", err)
 		}
 	}

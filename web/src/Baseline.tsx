@@ -7,10 +7,10 @@ type Props={boxes:Room[];revision?:number;source?:Room;api:(path:string,body?:an
 const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'YouTube','gander-launcher':'QLauncher'}
 type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
 type Result={id:string;report?:Check;error?:string}
-type Run={At:number;Rooms:Record<string,Check|null>}
+type Run={At:number;RetriedAt?:number;Recovered?:number;Rooms:Record<string,Check|null>}
 type ReleaseRow={ID:string;Tag:string;Asset:string;Pin:string;Digest:string;Status:string;Upstream?:string;PatchStatus?:string}
 type AppCheck={Digest:string;Status:string;Saved:number;Release:number;Ready:boolean;Rooms:Record<string,string>}
-type Schedule={Key:string;Enabled:boolean;Next:number;Runs:Run[]}
+type Schedule={Key:string;Enabled:boolean;Next:number;RetryAt?:number;Runs:Run[]}
 const when=(at:number)=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 function changes(v:Check|null,old:Check|null|undefined){
  if(old===undefined)return ''
@@ -127,7 +127,7 @@ export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin
     if(!alive)return
     if(s.Key!==base?.Key)throw Error()
     setSchedule(s);setHistoryError(false)
-    if(s.Enabled&&s.Next<=Date.now())delay=10000
+    if(s.Enabled&&Math.min(s.Next,s.RetryAt||Infinity)<=Date.now())delay=10000
    }catch{if(alive)setHistoryError(true)}
    if(alive)timer=window.setTimeout(load,delay)
   }
@@ -246,6 +246,8 @@ export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin
   {base&&!review&&schedule&&<div className="verification">
    <div className="checkHead"><b>Automatic checks</b><button disabled={saving||busy} onClick={toggle}>{schedule.Enabled?'Pause checks':'Enable checks'}</button></div>
    <small>{schedule.Enabled?(schedule.Next>Date.now()?'Next check '+when(schedule.Next):'Check due · waiting for results'):'Paused'} · Every 12 hours, read-only. Last 28 runs stored locally.</small>
+   {schedule.Enabled&&!!schedule.RetryAt&&<p role="status">Unavailable TVs only: one automatic retry at {when(schedule.RetryAt)}. No wake or installation.</p>}
+   {!!schedule.Runs[0]?.RetriedAt&&<small>Retried {when(schedule.Runs[0].RetriedAt)} · {schedule.Runs[0].Recovered||0} back online</small>}
    {schedule.Runs.slice(0,1).map((run,i)=>{
     const entries=Object.entries(run.Rooms)
     const rows=entries.map(([id,v])=>({id,status:verdict({id,report:v||undefined}),change:changes(v,schedule.Runs[i+1]?.Rooms[id]),v}))
@@ -253,6 +255,7 @@ export default function BaselineCard({boxes,revision,source,api,notify,pin,onPin
     return <details className="checkRoom" key={run.At}><summary><b>{when(run.At)}</b><span data-state={rows.some(r=>r.status==='Review')?'Review':''}>{summary||'No current TVs'}</span></summary>
      <dl>{rows.map(({id,status,change,v})=><div key={id}><dt>{name(id)}</dt><dd>{status}
       {change&&<small>{change}</small>}
+      {!v&&<small>Check power, network and debugging authorization. Use Verify household to check again.</small>}
       {status==='Review'&&v&&<small>{[...Object.entries(v.Apps).filter(([,x])=>!['Exact','Same version · split','Available'].includes(x)).map(([k,x])=>(labels[k]||k)+': '+x),v.Home!=='Configured'?v.Home:'',v.Layout!=='Matches'?v.Layout:'',...v.Extras].filter(Boolean).join(' · ')}</small>}
      </dd></div>)}</dl></details>
    })}

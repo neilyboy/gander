@@ -389,7 +389,7 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  }
  const [address,setAddress]=useState(''),[pairing,pair]=useState(''),[code,setCode]=useState('')
  const [home,setHome]=useState(true),[busy,wait]=useState(false),[message,note]=useState(''),[review,show]=useState(false)
- const [device,setDevice]=useState<{model:string;android:string;fingerprint:string;sweep:{standard:BloatPkg[];optional:BloatPkg[];other:BloatPkg[]};known:Preset;free:number}>()
+ const [device,setDevice]=useState<{model:string;android:string;fingerprint:string;sweep:{standard:BloatPkg[];optional:BloatPkg[];other:BloatPkg[]};known:Preset;free:number;handoff?:{Missing:string[];Home:boolean;Fallback:boolean;Factory:number;Free:number}}>()
  const [remove,select]=useState<string[]>([])
  const protectedIds=new Set(apps)
  protectedIds.forEach(id=>state.catalog.find(a=>a.id===id)?.dependsOn?.forEach(dep=>protectedIds.add(dep)))
@@ -435,6 +435,11 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  <button disabled={!address||busy} onClick={()=>inspect(false)}>{busy?'Working…':'Inspect without saving'}</button>
  {message&&<p role="status">{message}</p>}
  {device&&<><h3>{device.model} · Android {device.android}</h3>
+ {device.handoff&&<div className="verification"><b>Handoff check · {device.known.label}</b>
+ <p>{device.handoff.Missing.length?'Missing or disabled: '+device.handoff.Missing.join(', '):'Saved apps enabled'}</p>
+ <p>{!device.known.home?'Original launcher requested':device.handoff.Home?'QLauncher route configured':'Check QLauncher routing'} · {device.handoff.Fallback?'Stock fallback available':'Check stock fallback'}</p>
+ <p>{device.handoff.Factory} recommended cleanup items remaining</p>
+ <small>Compared with the last recipient setup. Test the remote and review accounts on the TV before revoking debugging.</small></div>}
  <p className={device.free<350?'warning':''}>{device.free<0?'Storage unknown':device.free+' MiB free'} · 350 MiB minimum</p>
  <label>Device label<input placeholder="Room or nickname only" maxLength={40} value={label} onChange={e=>{nameBox(e.target.value);show(false)}}/></label>
  <h3>Clean start · {checked.length} selected</h3>

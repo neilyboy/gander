@@ -14,6 +14,7 @@ import (
 // Deliberately not a setupRequest. A profile cannot contain a device, peer,
 // service address or login. Applying it only fills a form, never runs a job.
 type boxTemplate struct {
+	Extras    []string          `json:"extras,omitempty"`
 	Household bool              `json:"household,omitempty"`
 	Cleanup   bool              `json:"cleanup,omitempty"`
 	Name      string            `json:"name"`
@@ -30,6 +31,9 @@ type boxTemplate struct {
 var templateMu sync.Mutex
 
 func (p boxTemplate) valid() error {
+	if p.Silo && oneOf("silo", p.Extras...) {
+		return errors.New("choose Silo pairing or install only")
+	}
 	if p.Household && (p.Preview || p.Theme == nil && !p.Live) {
 		return errors.New("household builds require Home or Live TV without preview updates")
 	}
@@ -49,7 +53,7 @@ func (p boxTemplate) valid() error {
 		}
 		seen[id] = true
 	}
-	return (setupRequest{Address: "template", Theme: p.Theme, Tiles: p.Tiles, Names: p.Names, VPN: p.VPN}).check()
+	return (setupRequest{Address: "template", Theme: p.Theme, Tiles: p.Tiles, Names: p.Names, VPN: p.VPN, Extras: p.Extras}).check()
 }
 
 func registerTemplates(m *http.ServeMux) {

@@ -33,6 +33,21 @@ func TestTiviateFamilyOnly(t *testing.T) {
 	}
 }
 
+func TestFamilyHandoff(t *testing.T) {
+	r := recipient{Home: true, Apps: []string{"tiviate", "qlauncher", "silo"}}
+	enabled := map[string]bool{"app.tiviate": true, matchLauncher: true}
+	h := handoffReport(r, seedCatalog(), enabled, false, true, 2, 400)
+	if len(h.Missing) != 1 || h.Missing[0] != "silo" || h.Home || !h.Fallback || h.Factory != 2 {
+		t.Fatal("missed recipient drift")
+	}
+	r.Home = false
+	enabled[siloPackage] = true
+	h = handoffReport(r, seedCatalog(), enabled, false, true, 0, 400)
+	if !h.Home || len(h.Missing) > 0 {
+		t.Fatal("unrequested launcher or missing app")
+	}
+}
+
 func TestFamilySeparation(t *testing.T) {
 	info := BoxInfo{SetupDone: true, Serial: "family-123", Target: "192.168.77.55:38888", Debloat: []bloatPkg{{Package: "com.netflix.ninja", Kind: "Curated factory bloat"}, {Package: "user.app", Kind: "Installed app"}}}
 	s := AppState{Catalog: seedCatalog(), ChanMesh: ChanMeshSettings{AutoSync: true}}

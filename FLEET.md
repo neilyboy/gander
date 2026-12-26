@@ -4,6 +4,12 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+Use the Home and Live TV previews to compare the same scene with sample content. Choose up to twelve catalog apps under **Install without a Home tile**. Adding one to the row removes it from the install-only selection. Removing an app from the plan does not uninstall it. Matching split Silo installations are preserved, not replaced or paired by the household installer.
+
+For a layout refresh, choose **Keep accounts and tunnel unchanged** after loading a profile. This is a per-run choice. It skips sign-ins and VPN configuration, not cleanup or restart. Check the deployment list before starting. After a pinned Home deployment, Gander verifies routing, fallback and the visible row. A fresh Android device still needs initial system setup, debugging authorization and any required on-device account approvals.
+
+If monitoring is enabled, an unreachable household TV gets one read-only recheck after 15 minutes. A successful recheck updates the original report without changing the 12-hour schedule. No repair or reboot is scheduled. In Friends & Family, inspect a previously prepared recipient again to compare enabled apps, Home routing, fallback and remaining recommended cleanup. This does not enroll the TV or verify account playback.
+
 In Box setup, select **Use household builds for this deployment** after choosing a TV and profile. Check saved builds compares local signed APKs with a registered household TV without launching apps. Home uses the pinned launcher. Live TV or a TumbleTV tile uses the pinned player. Deploy repeats the checks, installs missing packages only, and stops on a conflicting installation or active pilot. No automatic downgrade or catalog substitution. Changing targets resets the selection. Profiles remember the policy, not a specific version or baseline key. Reload the profile after a promotion. Optional apps, scene, login and VPN are still separate choices.
 
 During a launcher pilot an idle TV with an existing active QLauncher accessibility override can recover a disabled stock system launcher. Gander never grants an override during this repair. If the fallback, routing or visible layout needs attention, correct the TV and use Retry now in Fleet history. Completed rooms stay complete. Signature, identity and integrity failures are not cleared by this action.

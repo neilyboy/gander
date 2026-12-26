@@ -40,6 +40,11 @@ func TestSetupBuildSelection(t *testing.T) {
 	if builds, e = setupPins(p, r); e != nil || len(builds) != 4 || builds[2].Package != siloPackage || builds[3].Package != portableApps["electriceel"] {
 		t.Fatal("approved optional builds")
 	}
+	r.Tiles, r.Extras = r.Tiles[:1], r.Tiles[1:]
+	if builds, e = setupPins(p, r); e != nil || len(builds) != 4 || builds[2].Package != siloPackage {
+		t.Fatal("install-only pins")
+	}
+	r.Extras = nil
 	g.Bundle["gander-launcher"] = g.Digest
 	if _, e = setupPins(p, r); e == nil {
 		t.Fatal("inconsistent launcher")

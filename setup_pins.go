@@ -31,7 +31,7 @@ func setupPins(p planState, r setupRequest) ([]stagedBuild, error) {
 		return nil, errors.New("select Home or Live TV for household builds")
 	}
 	for _, id := range []string{"silo", "electriceel"} {
-		if !slices.Contains(r.Tiles, id) && !(id == "silo" && r.Silo != nil) {
+		if !slices.Contains(r.Tiles, id) && !slices.Contains(r.Extras, id) && !(id == "silo" && r.Silo != nil) {
 			continue
 		}
 		hash := g.Bundle[id]

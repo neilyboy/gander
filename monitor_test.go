@@ -9,6 +9,26 @@ import (
 	"time"
 )
 
+func TestOneOfflineRetry(t *testing.T) {
+	now := time.Now().UnixMilli()
+	good := &baselineReport{Home: "Configured"}
+	s := monitorState{}
+	s.record(monitorRun{At: now, Rooms: map[string]*baselineReport{"ready": good, "offline": nil, "still": nil}})
+	if s.due(now) || !s.retryDue(now+900000) || s.retryDue(s.Next) {
+		t.Fatal("retry timing")
+	}
+	r := monitorRun{At: now + 901000, Rooms: map[string]*baselineReport{"ready": {}, "offline": good, "still": nil, "new": good}}
+	s.finishRetry(now-1, r)
+	if s.RetryAt == 0 {
+		t.Fatal("stale retry")
+	}
+	s.finishRetry(now, r)
+	v := s.Runs[0]
+	if len(v.Rooms) != 3 || v.Rooms["ready"] != good || v.Rooms["offline"] != good || v.Recovered != 1 || s.due(r.At+900000) || len(s.Runs) != 1 || s.Next != now+43200000 {
+		t.Fatal("retry altered healthy rooms, history or schedule")
+	}
+}
+
 func TestMonitorHistory(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()

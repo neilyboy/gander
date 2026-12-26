@@ -11,10 +11,13 @@ import (
 )
 
 type monitorRun struct {
-	At    int64
-	Rooms map[string]*baselineReport
+	RetriedAt int64 `json:",omitempty"`
+	Recovered int   `json:",omitempty"`
+	At        int64
+	Rooms     map[string]*baselineReport
 }
 type monitorState struct {
+	RetryAt int64 `json:",omitempty"`
 	Key     string
 	Enabled bool
 	Next    int64
@@ -87,6 +90,7 @@ func registerMonitor(m *http.ServeMux) {
 			if s.Enabled != *req.Enabled {
 				s.Enabled = *req.Enabled
 				s.Next = 0
+				s.RetryAt = 0
 				if saveMonitor(s) != nil {
 					writeErr(w, errors.New("Could not save schedule"))
 					return
@@ -101,7 +105,7 @@ func registerMonitor(m *http.ServeMux) {
 		runs := make([]monitorRun, len(s.Runs))
 		boxes := loadState().Boxes
 		for i, run := range s.Runs {
-			runs[i] = monitorRun{At: run.At, Rooms: map[string]*baselineReport{}}
+			runs[i] = monitorRun{At: run.At, RetriedAt: run.RetriedAt, Recovered: run.Recovered, Rooms: map[string]*baselineReport{}}
 			for _, b := range boxes {
 				if report, ok := run.Rooms[setupKey(b.Serial)]; ok {
 					runs[i].Rooms[b.ID] = report
@@ -132,10 +136,30 @@ func dueMonitor() string {
 	monitorMu.Lock()
 	defer monitorMu.Unlock()
 	s, err := currentMonitor()
-	if err != nil || !s.Enabled || time.Now().Before(monitorRetry) || s.Next > time.Now().UnixMilli() {
+	if err != nil || !s.Enabled || time.Now().Before(monitorRetry) || !s.due(time.Now().UnixMilli()) {
 		return ""
 	}
 	return s.Key
+}
+func (s monitorState) due(now int64) bool {
+	return s.Next <= now || s.retryDue(now)
+}
+func (s monitorState) retryDue(now int64) bool {
+	return len(s.Runs) > 0 && s.Next > now && s.RetryAt > 0 && s.RetryAt <= now && s.Runs[0].RetriedAt == 0
+}
+func (s *monitorState) finishRetry(at int64, run monitorRun) {
+	if len(s.Runs) == 0 || s.Runs[0].At != at || s.Runs[0].RetriedAt != 0 {
+		return
+	}
+	latest := &s.Runs[0]
+	for key, v := range run.Rooms {
+		if old, exists := latest.Rooms[key]; exists && old == nil && v != nil {
+			latest.Rooms[key] = v
+			latest.Recovered++
+		}
+	}
+	latest.RetriedAt = run.At
+	s.RetryAt = 0
 }
 func (s *monitorState) record(run monitorRun) {
 	s.Runs = append([]monitorRun{run}, s.Runs...)
@@ -143,6 +167,13 @@ func (s *monitorState) record(run monitorRun) {
 		s.Runs = s.Runs[:28]
 	}
 	s.Next = run.At + (12 * time.Hour).Milliseconds()
+	s.RetryAt = 0
+	for _, report := range run.Rooms {
+		if report == nil {
+			s.RetryAt = run.At + (15 * time.Minute).Milliseconds()
+			break
+		}
+	}
 }
 func monitorStep() {
 	key := dueMonitor()
@@ -150,7 +181,20 @@ func monitorStep() {
 		return
 	}
 	run := monitorRun{Rooms: map[string]*baselineReport{}}
+	monitorMu.Lock()
+	initial, readErr := currentMonitor()
+	monitorMu.Unlock()
+	if readErr != nil || initial.Key != key {
+		return
+	}
+	retry := initial.retryDue(time.Now().UnixMilli())
 	for _, box := range loadState().Boxes {
+		if retry {
+			old, exists := initial.Runs[0].Rooms[setupKey(box.Serial)]
+			if !exists || old != nil {
+				continue
+			}
+		}
 		if dueMonitor() != key {
 			return
 		}
@@ -172,7 +216,7 @@ func monitorStep() {
 		}
 		run.Rooms[setupKey(b.Serial)] = report
 	}
-	if len(run.Rooms) == 0 {
+	if len(run.Rooms) == 0 && !retry {
 		return
 	}
 	monitorMu.Lock()
@@ -182,7 +226,14 @@ func monitorStep() {
 		return
 	}
 	run.At = time.Now().UnixMilli()
-	s.record(run)
+	if retry {
+		if s.RetryAt != initial.RetryAt || s.Next != initial.Next {
+			return
+		}
+		s.finishRetry(initial.Runs[0].At, run)
+	} else {
+		s.record(run)
+	}
 	if saveMonitor(s) != nil {
 		monitorRetry = time.Now().Add(time.Hour)
 	}
