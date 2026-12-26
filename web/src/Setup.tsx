@@ -23,7 +23,8 @@ type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;cha
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
-type BoxTemplate={name:string;theme?:Theme;tiles?:string[];extras?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
+const removable:Record<string,string>={"com.google.android.youtube.tv":"Stock YouTube","com.google.android.youtube.tvmusic":"YouTube Music","com.google.android.play.games":"Play Games","com.netflix.ninja":"Netflix","com.netflix.tokenmanager":"Netflix helper","com.instagram.airwave":"Instagram","com.google.android.youtube.tvunplugged":"YouTube TV","com.hulu.livingroomplus":"Hulu","com.haystack.android":"Haystack","com.tubitv":"Tubi","com.amazon.amazonvideo.livingroom":"Prime Video","com.disney.disneyplus":"Disney+"}
+type BoxTemplate={reclaim?:string[];name:string;theme?:Theme;tiles?:string[];extras?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean;household?:boolean}
 type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[]}
 type AuditRow={name:string;report?:Audit;error?:string;layout:string}
 const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
@@ -130,6 +131,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [reboot,setReboot]=useState(true)
  const [busy,setBusy]=useState(false)
  const [cleanup,setCleanup]=useState(false)
+ const [remove,setRemove]=useState<string[]>([])
+ const reclaim=cleanup&&remove.length>0?remove:undefined
+ const approveRemoval=()=>confirm('Remove eligible apps and erase their local data on '+(state.boxes.find(b=>(b.address||b.id)===target)?.name||target)+'? '+remove.map(id=>removable[id]).join(', ')+'. App data cannot be restored.')
  const [rows,setRows]=useState<AuditRow[]>([])
  const [scanning,setScanning]=useState(false)
  const target=address==='other'?other.trim():address
@@ -167,7 +171,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   setExtras([]);filterApps('')
   setLayoutOnly(false)
   setPin('')
-  setCleanup(false);setRows([])
+  setCleanup(false);setRemove([]);setRows([])
   setDraft('');setApplied('');setSharedOK(false)
   setFocus(0);setLook(true);setReboot(true)
   setLive(true);setUser(state.boxes.find(b=>(b.address||b.id)===target)?.chanmeshUser||'');setPreview(false);setRoute('home');setLockdown(false)
@@ -191,6 +195,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   setPin(p.household?baselineKey:'')
   setLayoutOnly(false)
   setCleanup(!!p.cleanup)
+  setRemove(p.reclaim||[])
   setExtras(p.extras||[]);filterApps('')
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
@@ -203,7 +208,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!name)return
   const exists=profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())
   if((remove||exists)&&!confirm((remove?'Remove':'Replace')+' profile “'+name+'”? This does not change any TV.'))return
-  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup,household:!!pin}
+  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup,reclaim,household:!!pin}
   if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.extras=extras;profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
   if(vpn)profile.vpn={route,lockdown:route==='all'&&lockdown}
   setBusy(true)
@@ -251,6 +256,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  if(pin&&pin!==baselineKey)problems.push('Household builds changed. Reload the profile or reselect household builds.')
  if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
  if(cleanup&&!reference&&!look)problems.push('Select Home for first-time cleanup.')
+ if(reclaim&&!look)problems.push('Select Home or use Remove selected apps only.')
  if(!preserve&&(fresh||applied)&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
@@ -266,6 +272,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   const body:any={address:target,inspected,reboot:!onlySilo&&reboot}
   if(!onlySilo&&pin)body.baseline=pin
   if(!onlySilo&&cleanup)body.cleanup=true
+  if(!onlySilo&&reclaim){if(!approveRemoval())return;body.reclaim=reclaim}
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);body.extras=extras;if(Object.keys(names).length)body.names=names}
   if(!preserve&&!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
   if(!preserve&&!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
@@ -414,8 +421,13 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </>}
     <section className="card deployCard">
      <h2>Deploy</h2>
-     <label className="check"><input type="checkbox" checked={cleanup} onChange={e=>setCleanup(e.target.checked)}/><span>Include factory cleanup<small>Back up package states and disable stock YouTube, YouTube Music, Play Games, Netflix and its helper only when factory-installed and not selected. No uninstalls. Requires the managed home screen and an idle TV.</small></span></label>
-     {reference&&rows[0]?.report&&<button disabled={busy||scanning} onClick={()=>{
+     <label className="check"><input type="checkbox" checked={cleanup} onChange={e=>{setCleanup(e.target.checked);setRemove([])}}/><span>Include factory cleanup<small>Requires an idle TV with managed Home. Apps in your layout or install list are protected.</small></span></label>
+     {cleanup&&<>
+      <label className="check"><input type="checkbox" checked={!!reclaim} onChange={e=>setRemove(e.target.checked?Object.keys(removable):[])}/><span>Remove apps to free space<small>{reclaim?'Erases app data. Saves writable installers locally and removes updates. Factory originals stay on the system image.':'Off: only disable factory YouTube, YouTube Music, Play Games, Netflix and its helper.'}</small></span></label>
+      {reclaim&&<fieldset><legend>Remove if installed</legend>{Object.entries(removable).map(([id,label])=><label className="check" key={id}><input type="checkbox" checked={remove.includes(id)} onChange={e=>setRemove(e.target.checked?[...remove,id]:remove.filter(p=>p!==id))}/>{label}</label>)}
+      {reference&&<button type="button" disabled={busy||scanning||!target} onClick={()=>{if(approveRemoval())void runOp('/api/setup/deploy',{address:target,cleanup:true,reclaim,tiles:[...tiles.map(t=>t.id),...extras]})}}>Remove selected apps only</button>}</fieldset>}
+     </>}
+     {!reclaim&&reference&&rows[0]?.report&&<button disabled={busy||scanning} onClick={()=>{
       if(rows[0].report!.cleanup.length&&!confirm('Disable these factory apps on '+rows[0].name+' if still eligible? '+rows[0].report!.cleanup.join(', ')))return
       void runOp('/api/setup/deploy',{address:target,cleanup:true,reviewed:rows[0].report!.cleanup,tiles:tiles.map(t=>t.id),reboot:false})
      }}>{rows[0].report.cleanup.length?'Apply factory cleanup only':'Verify factory cleanup'}</button>}
@@ -424,7 +436,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       {pin&&<li>Approved household builds · no replacements</li>}
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {look&&extras.length>0&&<li>Install only: {extras.map(nameOf).join(', ')}</li>}
-      {cleanup&&<li>Disable eligible factory extras</li>}
+      {cleanup&&<li>{reclaim?'Remove eligible apps and data: '+remove.map(id=>removable[id]).join(', '):'Disable eligible factory extras'}</li>}
       {preserve&&<li>Keep accounts and tunnel unchanged</li>}
       {!preserve&&vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
       {!preserve&&live&&<li>Live TV: {user.trim()||'shared login'}</li>}

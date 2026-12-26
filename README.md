@@ -1,5 +1,7 @@
 # Gander
 
+**Household storage cleanup:** In Box setup, turn on factory cleanup, then choose Remove apps to free space. Review the exact list before deploying or saving a profile. Existing profiles remain disable-only. Removal requires one Android user, verified household identity, idle playback, QLauncher in front and a stock Home fallback. Gander saves package states and writable installers locally, not app data. Removal deletes local data for the selected apps. System originals stay on the device; updates and ordinary apps can release writable space. Operations reports the net change, including unrelated background storage activity. After an interruption, inspect the remaining apps before retrying.
+
 **Fleet rollout edition:** Start with [the deployment checklist](FLEET.md). The Deploy tab supports one TV, multiple groups via individual selection, or all saved TVs. The screenshots farther down show the previous interface.
 
 **Local-first Android TV fleet control, without the cloud account circus.**

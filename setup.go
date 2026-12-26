@@ -19,6 +19,7 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
+	Reclaim    []string          `json:"reclaim,omitempty"`
 	Inspected  string            `json:"inspected,omitempty"`
 	Extras     []string          `json:"extras,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
@@ -121,6 +122,11 @@ func updateSetup(serial string, fn func(*savedSetup)) error {
 }
 
 func (r setupRequest) check() error {
+	if len(r.Reclaim) > 0 {
+		if !r.Cleanup || !validReclaim(r.Reclaim) || r.Theme == nil && (r.Silo != nil || r.ChanMesh != nil || r.VPN != nil || r.Reboot || r.Inspected != "") {
+			return errors.New("review storage cleanup choices")
+		}
+	}
 	if len(r.Extras) > 0 {
 		if r.Theme == nil || len(r.Extras) > 12 {
 			return errors.New("select Home and up to twelve install-only apps")
@@ -350,6 +356,9 @@ func runSetup(r setupRequest, log logger) error {
 			if e != nil {
 				return errors.New("TV unavailable")
 			}
+			if len(r.Reclaim) > 0 {
+				return reclaimStorage(a, b, r.Tiles, r.Reclaim, log)
+			}
 			if r.Reviewed == nil {
 				return errors.New("compare the box before cleanup")
 			}
@@ -561,7 +570,12 @@ func runSetup(r setupRequest, log logger) error {
 		if len(problems) > 0 {
 			return errors.New("earlier setup steps failed; cleanup and restart skipped")
 		}
-		if err := cleanupSetup(a, box, append(append([]string{}, r.Tiles...), r.Extras...), nil, log); err != nil {
+		ids := append(append([]string{}, r.Tiles...), r.Extras...)
+		if len(r.Reclaim) > 0 {
+			if err := reclaimStorage(a, box, ids, r.Reclaim, log); err != nil {
+				return err
+			}
+		} else if err := cleanupSetup(a, box, ids, nil, log); err != nil {
 			return fmt.Errorf("factory cleanup: %w", err)
 		}
 	}

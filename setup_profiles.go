@@ -14,6 +14,7 @@ import (
 // Deliberately not a setupRequest. A profile cannot contain a device, peer,
 // service address or login. Applying it only fills a form, never runs a job.
 type boxTemplate struct {
+	Reclaim   []string          `json:"reclaim,omitempty"`
 	Extras    []string          `json:"extras,omitempty"`
 	Household bool              `json:"household,omitempty"`
 	Cleanup   bool              `json:"cleanup,omitempty"`
@@ -31,6 +32,9 @@ type boxTemplate struct {
 var templateMu sync.Mutex
 
 func (p boxTemplate) valid() error {
+	if len(p.Reclaim) > 0 && (!p.Cleanup || p.Theme == nil || !validReclaim(p.Reclaim)) {
+		return errors.New("review profile storage cleanup choices")
+	}
 	if p.Silo && oneOf("silo", p.Extras...) {
 		return errors.New("choose Silo pairing or install only")
 	}
