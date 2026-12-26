@@ -1,3 +1,4 @@
+import Remote from './Remote'
 import Workspace,{meshOrigin} from './Workspace'
 import Studio,{Design} from './Studio'
 import {Palette} from 'lucide-react'
@@ -62,10 +63,11 @@ function cx(...parts: Array<string | false | undefined>) { return parts.filter(B
 const tabs = [
   ['overview','Overview'],
   ['home','Gander Home'],
+  ['remote','Remote Boxes'],
   ['family','Friends & Family'],
   ['fleet', 'Fleet'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
-const icons = [LayoutDashboard,Palette,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
+const icons = [LayoutDashboard,Palette,Radio,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
 type Tab = typeof tabs[number][0];
 const tabFromURL=():Tab=>tabs.find(([key])=>key===location.hash.slice(1).split('/')[0])?.[0]||'overview'
 const planPages:Record<string,string>={'#plans/history':'History','#plans/sync':'TV sync','#plans/library':'APK library','#plans/profiles':'Profiles'}
@@ -78,6 +80,8 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [authError, setAuthError] = useState('');
   const [tab, selectTab] = useState<Tab>(tabFromURL);
+  const [remotePreview,previewRemote]=useState<boolean>()
+  useEffect(()=>{if(tab!=='home')previewRemote(undefined)},[tab])
   useEffect(()=>{if(tab!=='family')designForFamily(undefined);if(tab!=='deploy')prepare(undefined)},[tab])
   function setTab(next:Tab){location.hash=next;selectTab(next)}
   useEffect(()=>{const sync=()=>selectTab(tabFromURL());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
@@ -161,8 +165,9 @@ export default function App() {
       <div className="warning sandbox">Isolated preview · Plans are saved here only. No TV actions, external checks or scheduled jobs will run.</div>
       {tab==='fleet'&&<div className="quick"><button className="primary" onClick={()=>setTab('deploy')}><Send size={16}/>New deployment</button></div>}
       {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
-      {tab==='home'&&<Studio catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
+      {tab==='home'&&<Studio remote={remotePreview} exit={()=>previewRemote(undefined)} key={String(remotePreview)} catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
       {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
+      {tab==='remote'&&<Remote preview={silo=>{previewRemote(silo);setTab('home')}} api={api}/>}
       {tab==='family'&&<FamilySetup state={state} runOp={runOp} design={design}/>}
       {tab==='plans'&&<Plans initial={targets} state={state} selected={selected} notify={notify}/>}
       {toast && <div className="toast">{toast}</div>}
@@ -358,7 +363,7 @@ function loadProvisionPlan(): ProvisionPlan {
 
 function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>;design?:Design}){
  type Preset={label:string;apps?:string[];home?:boolean;status?:string;at?:number;free?:number}
- const standard=['qlauncher','tiviate','silo','electriceel']
+ const standard=['qlauncher','tiviate','electriceel']
  const available=state.catalog.filter(a=>a.enabled&&((a.homeTile&&a.kind!=="launcher"&&a.packageName)||[...standard,'tumbletv','cannoli','jellyfin'].includes(a.id)))
  const [layout,include]=useState(!!design)
  const [apps,pick]=useState(()=>(design?['qlauncher',...design.Order]:standard).filter(id=>available.some(a=>a.id===id)))
@@ -407,7 +412,7 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  {book?.devices.map(d=><div className="recipientRow" key={d.label}><Monitor size={19}/><div><strong>{d.label}</strong><small>{d.at?new Date(d.at*1000).toLocaleDateString()+' · '+d.free+' MiB free at setup':'No live connection'}</small></div><span>{d.status}</span>{d.apps?.length?<button disabled={busy} onClick={()=>choose(d)}>Reuse app choices</button>:null}</div>)}
  </section>
  <section className="card"><h2>Setup presets</h2>
- <div className="buttonrow">{[{label:'Standard',apps:standard,home:true},{label:'Essentials',apps:['qlauncher','tiviate'],home:true},{label:'TumbleTV kit',apps:['qlauncher','tumbletv','silo','electriceel'],home:true},...(book?.profiles||[])].map((p,i)=><button key={i} disabled={busy} onClick={()=>choose(p)}>{p.label}</button>)}</div>
+ <div className="buttonrow">{[{label:'Standard',apps:standard,home:true},{label:'Essentials',apps:['qlauncher','tiviate'],home:true},{label:'TumbleTV kit',apps:['qlauncher','tumbletv','electriceel'],home:true},...(book?.profiles||[])].map((p,i)=><button key={i} disabled={busy} onClick={()=>choose(p)}>{p.label}</button>)}</div>
  <p>Clean start is on by default. Inspect the TV to see which bundled apps are selected for removal. Presets save app choices and Home only.</p>
  <div className="buttonrow"><input style={{maxWidth:290}} aria-label="Preset name" placeholder="Custom preset name" maxLength={40} value={preset} onChange={e=>namePreset(e.target.value)}/>
  <button disabled={busy||!book||!preset.trim()||!apps.length} onClick={()=>savePreset()}>{book?.profiles.some(p=>p.label.toLowerCase()===preset.trim().toLowerCase())?'Update preset':'Save current choices'}</button>
@@ -436,6 +441,7 @@ function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,bod
  <section className="card"><h2>Apps for the recipient</h2><p>Install the apps only. The recipient signs in to their own services on the TV.</p>
  {available.some(a=>a.id==='tiviate')?<p>Tiviate is the family default. Choose “Easier with your phone” in Tiviate to add a playlist from a phone on the same Wi-Fi.</p>:<p className="warning">Tiviate is unavailable. Enable it in Apps or choose another player.</p>}
  {available.map(a=><label className="check" key={a.id}><input type="checkbox" checked={apps.includes(a.id)} onChange={()=>{pick(toggleId(apps,a.id));show(false)}}/><span>{a.name}<small>{a.kind}</small></span></label>)}
+ {apps.includes('silo')&&<p>Silo will install without account setup. Check for an existing session before handoff. The recipient signs in on the TV.</p>}
  {apps.includes('qlauncher')&&<label className="check"><input type="checkbox" checked={home} onChange={e=>{setHome(e.target.checked);show(false)}}/>Make QLauncher the Home screen</label>}
  <p>Gander keeps a local package backup. No fleet enrollment, scheduled updates, household backups or ChanMesh sign-in.</p>
  {design&&<label className="check"><input type="checkbox" disabled={!compatible||busy} checked={!!compatible&&layout} onChange={e=>{include(e.target.checked);show(false)}}/>{design.Palette} · New QLauncher installations only. Confirm the generated layout on TV. {!compatible&&'Restore the blueprint apps and Home to include it.'}</label>}

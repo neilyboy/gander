@@ -46,6 +46,7 @@ export default function Workspace({page,server}:{page:string;server?:string}){
  ['TV controls','Gander · TumbleTV and remotes',Settings,base,'fleet'],
  ['Update history','Gander · Rollouts and retries',History,base,'plans/history'],
  ['TV sync','Gander · Playlist and guide receipts',CalendarClock,base,'plans/sync'],
+ ['Remote Boxes','Travel and guest access plans',ShieldCheck,base,'remote'],
  ['Friends & Family','Gander · Clean Start and presets',ShieldCheck,base,'family']
  ] as const
  const matches=items.filter(([n,d,,url])=>url&&(n+' '+d).toLowerCase().includes(query.trim().toLowerCase()))

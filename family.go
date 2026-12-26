@@ -129,6 +129,7 @@ func familyDisconnect(a ADB) { _, _ = (ADB{path: a.path}).run(10*time.Second, "d
 
 func registerFamily(mux *http.ServeMux) {
 	registerRecipients(mux)
+	registerRemote(mux)
 	mux.HandleFunc("POST /api/family/pair", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Pair, Code string }
 		if err := decodeBody(r, &req); err != nil {

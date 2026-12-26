@@ -468,7 +468,7 @@ func registerStudio(m *http.ServeMux) {
 			return
 		}
 		if q.Order == nil {
-			q.Order = []string{q.Player, "silo", "electriceel"}
+			q.Order = []string{q.Player, "electriceel"}
 		}
 		if !validTiles(q.Order, q.Player) {
 			writeErr(w, errors.New("invalid app selection"))

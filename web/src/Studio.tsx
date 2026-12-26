@@ -5,18 +5,18 @@ import './studio.css'
 
 const themes={Midnight:['#0f2127','#87f4ce'],Glacier:['#161e3e','#b0e4ff'],Ember:['#341a20','#ffdb9a']}
 export type Design={Names?:Record<string,string>;Palette:keyof typeof themes;Player:string;Order:string[];Clock:boolean;Titles:boolean;Size:number;Gap:number;Radius:number;Accent:string;Icons?:Record<string,IconSpec>;Art?:Record<string,string>}
-const first:Design={Palette:'Midnight',Player:'tumbletv',Order:['tumbletv','silo','electriceel'],Clock:true,Titles:true,Size:11,Gap:9,Radius:5,Accent:themes.Midnight[1]}
+const first:Design={Palette:'Midnight',Player:'tumbletv',Order:['tumbletv','electriceel'],Clock:true,Titles:true,Size:11,Gap:9,Radius:5,Accent:themes.Midnight[1]}
 const builtins:Record<string,string>={cannoli:'Cannoli',jellyfin:'Jellyfin',tumbletv:'TumbleTV',tiviate:'Tiviate',electriceel:'Electric Eel',silo:'Silo',qlauncher:'QLauncher'}
 type Row={gaming:boolean;wireguard:boolean;alwaysOn:boolean;lockdown:boolean;home:boolean;versions:Record<string,number>;missing:string[];disabled:string[];free:number;backup:boolean;sweep:Record<string,{label:string;package:string}[]>}
 type Box={id:string;name?:string}
-type Props={catalog:{id:string;name:string;enabled:boolean;homeTile?:boolean;kind:string;packageName?:string}[];boxes:Box[];api:(p:string,b:any)=>Promise<any>;family:(d:Design)=>void;repair:(id:string,apps:string[])=>void}
+type Props={remote?:boolean;exit:()=>void;catalog:{id:string;name:string;enabled:boolean;homeTile?:boolean;kind:string;packageName?:string}[];boxes:Box[];api:(p:string,b:any)=>Promise<any>;family:(d:Design)=>void;repair:(id:string,apps:string[])=>void}
 const key='gander.home.v1'
 function history():Design[]{
  try{return JSON.parse(localStorage.getItem(key)||'[]').filter((d:Design)=>d.Palette in themes&&/^#[a-f0-9]{6}$/i.test(d.Accent)&&Array.isArray(d.Order)&&d.Order.length>0&&d.Order.length<=16&&new Set(d.Order).size===d.Order.length&&d.Order.every(id=>/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id))&&['tiviate','tumbletv'].includes(d.Player))}catch{return []}
 }
-export default function Studio({catalog,boxes,api,family,repair}:Props){
+export default function Studio({remote,exit,catalog,boxes,api,family,repair}:Props){
  const [saved,save]=useState(history)
- const [d,set]=useState<Design>(saved[0]||first)
+ const [d,set]=useState<Design>(remote===undefined?saved[0]||first:{...first,Order:remote?['tumbletv','silo','electriceel']:first.Order})
  const [focus,select]=useState(0)
  const [busy,wait]=useState('')
  const [file,exported]=useState('')
@@ -61,7 +61,7 @@ export default function Studio({catalog,boxes,api,family,repair}:Props){
   try{const f=await api('/api/home/theme',appearance);exported(f.name)}catch(e){tell((e as Error).message)}finally{wait('')}
  }
  return <div className="studio">
- <header className="ovhead"><div><h1>Gander Home</h1><p>Design a home screen, prepare a new box or check your household TVs.</p></div><button className="primary" disabled={!!busy||!art||!!unavailable.length} onClick={()=>family({...appearance,Art:art})}>Prepare a new box</button></header>
+ {remote!==undefined?<header className="ovhead"><div><h1>Remote Home preview</h1><p>Starting layout from your plan. Edits here do not change the plan or deploy to TVs.</p></div><button onClick={exit}>Exit preview</button></header>:<header className="ovhead"><div><h1>Gander Home</h1><p>Design a home screen, prepare a new box or check your household TVs.</p></div><button className="primary" disabled={!!busy||!art||!!unavailable.length} onClick={()=>family({...appearance,Art:art})}>Prepare a new box</button></header>}
  <div className="studioGrid"><section>
  <div className="tvMock" style={{background:'radial-gradient(ellipse at 65% 120%, '+d.Accent+'38, transparent 70%),linear-gradient(135deg,'+themes[d.Palette][0]+',#070a10)'}}>
  <header><ChevronsDown color={d.Accent}/>Gander<span/><Wifi/>{d.Clock&&'9:41'}</header>
@@ -89,6 +89,7 @@ export default function Studio({catalog,boxes,api,family,repair}:Props){
  })}</div>
  <small>Enable more apps in the catalog with “Offer in Home”. Removing a tile here does not uninstall an app.</small>
  {!!unavailable.length&&<p role="alert">Unavailable: {unavailable.join(', ')}. Remove or re-enable before setup.</p>}
+ {d.Order.includes('silo')&&<p>Silo is optional. Adding it does not transfer an account. Sign in on the TV.</p>}
  {d.Order.includes('cannoli')&&<p>Android 9+, ARM and 1.5 GiB free required. Pair a Bluetooth gamepad on the TV. No games included.</p>}
  <label>Accent<input type="color" value={d.Accent} onChange={e=>change({Accent:e.target.value})}/></label>
  {([['Size','Card size',5,15],['Gap','Spacing',1,16],['Radius','Corner radius',0,10]] as const).map(([field,label,min,max])=><label key={field}>{label} · {d[field]}<input type="range" min={min} max={max} value={d[field]} onChange={e=>change({[field]:Number(e.target.value)})}/></label>)}
@@ -99,7 +100,7 @@ export default function Studio({catalog,boxes,api,family,repair}:Props){
  <div><span>News</span><span style={{background:d.Accent,color:parseInt(d.Accent.slice(3,5),16)>135?'#080c13':'white'}}>Evening report</span></div>
  <div><span>Sports</span><span style={{borderLeft:'3px solid '+d.Accent}}>Match highlights</span></div><small>Guide color preview · sample data</small></div>}
  </section></div>
- <section className="card"><div className="buttonrow"><h2>Household compliance</h2><button disabled={!!busy||!boxes.length} onClick={()=>{show({});void check(boxes)}}>Check all TVs</button></div>
+ {remote===undefined&&<section className="card"><div className="buttonrow"><h2>Household compliance</h2><button disabled={!!busy||!boxes.length} onClick={()=>{show({});void check(boxes)}}>Check all TVs</button></div>
  <p>Read-only comparison against QLauncher, {d.Order.map(id=>labels[id]).join(', ')}. Version numbers are installed builds, not update checks. Sign-ins and styling are not verified.</p>
  {!boxes.length&&<p>Add a household TV in Fleet to compare it.</p>}
  {boxes.map(b=>{const row=rows[b.id];return <div className="homeResult" key={b.id}><div className="buttonrow"><strong>{b.name||b.id}</strong><button disabled={!!busy} onClick={()=>check([b])}>{busy===b.id?'Checking…':'Check TV'}</button></div>
@@ -119,6 +120,6 @@ export default function Studio({catalog,boxes,api,family,repair}:Props){
  {!!row.missing.length&&<button disabled={!!busy||(row.missing.includes("cannoli")&&!row.gaming)} onClick={()=>repair(b.id,row.missing)}>Review install: {row.missing.map(id=>labels[id]).join(', ')}</button>}
  {!!row.disabled.length&&<p>Disabled: {row.disabled.map(id=>labels[id]).join(', ')}. Review in Android Settings.</p>}
  {Object.entries(row.sweep).map(([group,list])=><details key={group}><summary>{{standard:'Bundled apps',optional:'Optional services',other:'Needs review'}[group]} · {list.length}</summary>{list.map(p=><p key={p.package}>{p.label} · {p.package}</p>)}</details>)}
- </>}</div>})}</section>
+ </>}</div>})}</section>}
  </div>
 }
