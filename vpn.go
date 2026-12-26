@@ -248,9 +248,10 @@ func splitTunnel(conf string, routes []string) (string, error) {
 }
 
 func tunnelUp(a ADB) bool {
-	out, _ := a.sh("ip", "-o", "link", "show")
+	// Addresses, not links: Android 14 refuses "ip link" to the shell user.
+	out, _ := a.sh("ip", "-o", "-4", "addr", "show")
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, ": tun") && strings.Contains(line, "UP") {
+		if strings.Contains(line, ": tun") && strings.Contains(line, " inet ") {
 			return true
 		}
 	}
@@ -422,8 +423,19 @@ func installTunnel(a ADB, conf string, lockdown bool, log logger) error {
 	}
 	log("  + tunnel profile imported")
 
-	for try := 0; try < 3 && !tunnelUp(a); try++ {
-		uiTapNode(a, card, 3*time.Second)
+	// One press switches the tunnel on; pressing again would switch it off, so
+	// wait for it properly before trying a second time.
+	for try := 0; try < 2 && !tunnelUp(a); try++ {
+		uiTapNode(a, card, 2*time.Second)
+		for wait := 0; wait < 5 && !tunnelUp(a); wait++ {
+			// The first tunnel on a box makes Android ask to allow it.
+			if screen, _ := dumpUINodes(a); len(screen) > 0 {
+				if allow := uiFind(screen, idIs("button1")); allow != nil {
+					uiTapNode(a, allow, time.Second)
+				}
+			}
+			time.Sleep(1500 * time.Millisecond)
+		}
 	}
 	if !tunnelUp(a) {
 		return errors.New("the tunnel did not switch on")
