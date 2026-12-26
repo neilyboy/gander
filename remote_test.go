@@ -42,6 +42,35 @@ func TestRemoteIsolation(t *testing.T) {
 	}
 }
 
+func TestRemotePeerOwnership(t *testing.T) {
+	p := remotePlan{Label: "Test", Assigned: "Guest", Peer: "peer-01"}
+	if _, err := bindPlan(nil, &p, "", false); err == nil {
+		t.Fatal("unverified peer")
+	}
+	if _, err := bindPlan(nil, &p, "example-device", false); err != nil {
+		t.Fatal(err)
+	}
+	rows := []remotePlan{p}
+	p.Label = "Renamed"
+	if idx, err := bindPlan(rows, &p, "", false); err != nil || idx != 0 || p.ID != rows[0].ID || p.Peer != "peer-01" {
+		t.Fatal("rename lost identity")
+	}
+	if _, err := bindPlan(rows, &p, "different", false); err == nil {
+		t.Fatal("TV swapped")
+	}
+	if _, err := bindPlan(rows, &p, "", true); err == nil {
+		t.Fatal("orphaned peer")
+	}
+	q := remotePlan{Label: "Second", Peer: "PEER-01"}
+	if _, err := bindPlan(rows, &q, "different", false); err == nil {
+		t.Fatal("duplicate peer")
+	}
+	q.Peer = ""
+	if _, err := bindPlan(rows, &q, "example-device", false); err == nil {
+		t.Fatal("duplicate TV")
+	}
+}
+
 func TestSiloOptIn(t *testing.T) {
 	s := normalizeState(AppState{DesiredApps: []string{"silo"}, Catalog: []CatalogApp{{ID: "silo", DefaultInstall: true, Enabled: true}}})
 	if s.Catalog[0].DefaultInstall || !s.Catalog[0].Enabled || len(s.DesiredApps) != 1 {
