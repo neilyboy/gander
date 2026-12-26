@@ -11,8 +11,19 @@
 .tvMock header svg{width:3cqw;height:3cqw}
 .tvMock>div{display:flex;margin:7cqw 6cqw 0}
 .tvMock button{flex:1;flex-direction:column;justify-content:center;gap:1.6cqw;border:1px solid #ffffff26;font:550 2.3cqw system-ui;padding:0;transition:transform .2s}
-.tvMock button svg{height:7cqw;width:7cqw}
-.tvMock button[aria-pressed=true]{transform:scale(1.04);outline:2px solid #ffffffbd;outline-offset:2px}
+.tvMock button,.tvMock button[aria-pressed=true]{border:0;min-width:0}
+.tvMock button img{width:100%;aspect-ratio:16/9;outline:1px solid #ffffff24}
+.tvMock button[aria-pressed=true]{transform:scale(1.04)}
+.tvMock button[aria-pressed=true] img{outline:2px solid currentColor;outline-offset:2px;box-shadow:0 0 2.5cqw #ffffff12}
+.art{margin:16px 0;padding:0 0 18px;border-bottom:1px solid var(--line)}
+.glyphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;max-height:224px;overflow:auto}
+.glyphs button{justify-content:center;padding:8px}
+.glyphs svg{width:26px;height:26px}
+.glyphs button[aria-pressed=true]{color:var(--accent);background:var(--panel2)}
+.studio .art input[type=color]{width:50px}
+.playerSample{padding:16px;border-radius:12px;margin-top:15px;color:#e7f0eb;font-size:14px}
+.playerSample>div{display:grid;grid-template-columns:1fr 2fr;gap:4px;margin:8px 0}
+.playerSample span{background:#ffffff0d;border-radius:6px;padding:9px 7px}
 .tvMock footer{text-align:center;padding-top:5cqw;font-size:2cqw;color:#dce5ed}
 .homeResult{border-top:1px solid var(--line);padding:15px 0}
 .homeResult summary{cursor:pointer;padding:6px 0}

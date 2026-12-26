@@ -278,6 +278,13 @@ func registerFamily(mux *http.ServeMux) {
 				if err := stageLayout(a, *req.Design); err != nil {
 					return warningErr("Apps prepared. Layout not confirmed: " + err.Error())
 				}
+				if req.Design.Player == "tumbletv" {
+					if err := sendPlayerStyle(a, req.Design.Palette, req.Design.Accent, false); err != nil {
+						log("TumbleTV colors unconfirmed. Use the in-app appearance picker.")
+					} else {
+						log("TumbleTV accepted the palette.")
+					}
+				}
 				status = "Confirm layout on TV"
 				log("Review the new layout in QLauncher. Finish import and check Home on the TV.")
 			}

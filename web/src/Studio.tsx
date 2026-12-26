@@ -1,9 +1,10 @@
 import {useState} from 'react'
-import {MonitorPlay,GalleryHorizontal, Zap,ChevronsDown,Wifi,ArrowLeft,ArrowRight} from 'lucide-react'
+import {ChevronsDown,Wifi,ArrowLeft,ArrowRight} from 'lucide-react'
+import {Artwork,useArt,IconSpec} from './Artwork'
 import './studio.css'
 
 const themes={Midnight:['#0f2127','#87f4ce'],Glacier:['#161e3e','#b0e4ff'],Ember:['#341a20','#ffdb9a']}
-export type Design={Palette:keyof typeof themes;Player:string;Order:string[];Clock:boolean;Titles:boolean;Size:number;Gap:number;Radius:number;Accent:string}
+export type Design={Palette:keyof typeof themes;Player:string;Order:string[];Clock:boolean;Titles:boolean;Size:number;Gap:number;Radius:number;Accent:string;Icons?:Record<string,IconSpec>;Art?:Record<string,string>}
 const first:Design={Palette:'Midnight',Player:'tumbletv',Order:['tumbletv','silo','electriceel'],Clock:true,Titles:true,Size:11,Gap:9,Radius:5,Accent:themes.Midnight[1]}
 const labels:Record<string,string>={tumbletv:'TumbleTV',tiviate:'Tiviate',electriceel:'Electric Eel',silo:'Silo',qlauncher:'QLauncher'}
 type Row={home:boolean;versions:Record<string,number>;missing:string[];disabled:string[];free:number;backup:boolean;sweep:Record<string,{label:string;package:string}[]>}
@@ -21,6 +22,17 @@ export default function Studio({boxes,api,family,repair}:Props){
  const [file,exported]=useState('')
  const [notice,tell]=useState('')
  const [rows,show]=useState<Record<string,Row|string>>({})
+ const {paths,error,art,last}=useArt(d,themes[d.Palette][0])
+ const selected=d.Order[focus]
+ const {Icons,Art,...appearance}=d
+ const [sent,report]=useState<Record<string,string>>({})
+ async function send(box:Box,reset:boolean,icons=false){
+  const title=icons?'Copy three PNG tiles to Downloads':reset?'Restore local colors':'Apply '+d.Palette+' '+d.Accent
+  if(!confirm(title+' on '+(box.name||box.id)+'? '+(icons?'Select these images in QLauncher on the TV.':'This does not change the playlist or open the player.')))return
+  wait('player')
+  try{await api('/api/home/player-style',{ID:box.id,Palette:d.Palette,Accent:d.Accent,Reset:reset,Tiles:icons?{...appearance,Art:art}:undefined});report(s=>({...s,[box.id]:icons?'Verified three PNGs in Downloads. Assign them in QLauncher.':title+' · accepted for next open'}))}
+  catch(e){report(s=>({...s,[box.id]:(e as Error).message}))}finally{wait('')}
+ }
  const change=(patch:Partial<Design>)=>{set({...d,...patch});exported('');tell('');if(patch.Player||patch.Order)show({})}
  function move(step:number){
   const order=d.Order.slice(),i=focus+step
@@ -37,19 +49,20 @@ export default function Studio({boxes,api,family,repair}:Props){
  }
  async function publish(){
   wait('export');tell('')
-  try{const f=await api('/api/home/theme',d);exported(f.name)}catch(e){tell((e as Error).message)}finally{wait('')}
+  try{const f=await api('/api/home/theme',appearance);exported(f.name)}catch(e){tell((e as Error).message)}finally{wait('')}
  }
  return <div className="studio">
- <header className="ovhead"><div><h1>Gander Home</h1><p>Design a home screen, prepare a new box or check your household TVs.</p></div><button className="primary" disabled={!!busy} onClick={()=>family(d)}>Prepare a new box</button></header>
+ <header className="ovhead"><div><h1>Gander Home</h1><p>Design a home screen, prepare a new box or check your household TVs.</p></div><button className="primary" disabled={!!busy||!art} onClick={()=>family({...appearance,Art:art})}>Prepare a new box</button></header>
  <div className="studioGrid"><section>
  <div className="tvMock" style={{background:'radial-gradient(ellipse at 65% 120%, '+d.Accent+'38, transparent 70%),linear-gradient(135deg,'+themes[d.Palette][0]+',#070a10)'}}>
  <header><ChevronsDown color={d.Accent}/>Gander<span/><Wifi/>{d.Clock&&'9:41'}</header>
  <div style={{gap:d.Gap/4+'cqw'}}>{d.Order.map((id,i)=>{
- const Icon=id==='silo'?GalleryHorizontal:id==='electriceel'?Zap:MonitorPlay
- return <button key={id} aria-label={labels[id]} aria-pressed={focus===i} onFocus={()=>select(i)} onClick={()=>select(i)} onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();(e.currentTarget.parentElement?.children[(i+(e.key==='ArrowLeft'?2:1))%3] as HTMLElement).focus()}}} style={{background:i===focus?d.Accent:'#ffffff0c',color:i===focus?'#07151b':d.Accent,borderRadius:d.Radius*.45+'cqw',height:13+d.Size*.55+'cqw'}}><Icon/>{d.Titles&&(id==='silo'?'Library':id==='electriceel'?'Videos':'Live TV')}</button>
+ return <button key={id} aria-label={labels[id]} aria-pressed={focus===i} onFocus={()=>select(i)} onClick={()=>select(i)} onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();(e.currentTarget.parentElement?.children[(i+(e.key==='ArrowLeft'?2:1))%3] as HTMLElement).focus()}}} style={{background:'transparent',color:i===focus?d.Accent:'#d8e1ec',height:13+d.Size*.55+'cqw'}}>{last?.[id]&&<img style={{borderRadius:d.Radius*.45+'cqw'}} src={last[id]} alt=""/>}{d.Titles&&(id==='silo'?'Movies & TV':id==='electriceel'?'YouTube':'Live TV')}</button>
  })}</div><footer>{labels[d.Order[focus]]}</footer></div>
  <div className="card"><div className="buttonrow"><strong>{labels[d.Order[focus]]}</strong><button aria-label="Move earlier" disabled={focus===0} onClick={()=>move(-1)}><ArrowLeft size={16}/></button><button aria-label="Move later" disabled={focus===2} onClick={()=>move(1)}><ArrowRight size={16}/></button></div>
- <p>Preview only. Select a tile to reorder it. New boxes receive the icons and layout; existing TVs can receive appearance settings without replacing their app rows.</p>
+ <p>Select a tile to customize its artwork. New layouts include icons. Appearance-only themes leave existing app rows and icons untouched.</p>
+ {error&&<p role="alert">{error}</p>}
+ <Artwork key={selected} id={selected} paths={paths} d={d} url={art?.[selected]} save={spec=>change({Icons:{...Icons,[selected]:spec}})}/>
  <div className="buttonrow"><button disabled={!!busy} onClick={publish}>Create QLauncher theme</button>
  {file&&<a href={'/api/configs/download?app=qlauncher&name='+encodeURIComponent(file)}>Download theme</a>}</div>
  {file&&<p role="status">{file} saved. Back up the launcher in <a href="#configs">Configs</a>, then use <a href="#deploy">Deploy → Send config</a> on one idle TV. Confirm the import on screen.</p>}
@@ -63,6 +76,9 @@ export default function Studio({boxes,api,family,repair}:Props){
  <div className="buttonrow">{(['Clock','Titles'] as const).map(k=><label className="check" key={k}><input type="checkbox" checked={d[k]} onChange={()=>change({[k]:!d[k]})}/>{k}</label>)}</div>
  <button disabled={!!busy} onClick={()=>{try{const list=[d,...saved].slice(0,20);localStorage.setItem(key,JSON.stringify(list));save(list);tell('Revision saved in this browser.')}catch{tell('Browser storage unavailable.')}}}>Save revision</button>
  {!!saved.length&&<label>Recent designs · this browser<select disabled={!!busy} value="" onChange={e=>{if(e.target.value)change(saved[+e.target.value])}}><option value="">Restore a revision</option>{saved.map((v,i)=><option key={i} value={i}>{i+1} · {v.Palette} · {labels[v.Player]} · {v.Accent}</option>)}</select></label>}
+ {d.Player==='tumbletv'&&<div className="playerSample" style={{background:themes[d.Palette][0]}}><strong style={{color:d.Accent}}>TumbleTV</strong>　Guide　Favorites
+ <div><span>News</span><span style={{background:d.Accent,color:parseInt(d.Accent.slice(3,5),16)>135?'#080c13':'white'}}>Evening report</span></div>
+ <div><span>Sports</span><span style={{borderLeft:'3px solid '+d.Accent}}>Match highlights</span></div><small>Guide color preview · sample data</small></div>}
  </section></div>
  <section className="card"><div className="buttonrow"><h2>Household compliance</h2><button disabled={!!busy||!boxes.length} onClick={()=>{show({});void check(boxes)}}>Check all TVs</button></div>
  <p>Read-only comparison against QLauncher, {labels[d.Player]}, Silo and Electric Eel. Version numbers are installed builds, not update checks. Sign-ins and styling are not verified.</p>
@@ -71,6 +87,10 @@ export default function Studio({boxes,api,family,repair}:Props){
  {typeof row==='string'?<p>{row}</p>:row&&<>
  <p>{row.home?'QLauncher Home':'Check Home'} · {row.free<0?'Storage unknown':row.free+' MiB free'} · {row.backup?'Package backup found':'No package backup found'}</p>
  <p>{Object.entries(row.versions).map(([id,v])=>labels[id]+' '+(v||'version unknown')).join(' · ')}</p>
+ <div className="buttonrow">
+ {!!row.versions.qlauncher&&<button disabled={!!busy||!art} onClick={()=>send(b,false,true)}>Send PNGs to Downloads</button>}
+ {d.Player==='tumbletv'&&!!row.versions.tumbletv&&<><button disabled={!!busy} onClick={()=>send(b,false)}>Apply TumbleTV colors</button><button disabled={!!busy} onClick={()=>send(b,true)}>Restore local colors</button></>}
+ </div><small role="status">{sent[b.id]||'Color sync requires a compatible player and an idle TV.'}</small>
  {!!row.missing.length&&<button disabled={!!busy} onClick={()=>repair(b.id,row.missing)}>Review install: {row.missing.map(id=>labels[id]).join(', ')}</button>}
  {!!row.disabled.length&&<p>Disabled: {row.disabled.map(id=>labels[id]).join(', ')}. Review in Android Settings.</p>}
  {Object.entries(row.sweep).map(([group,list])=><details key={group}><summary>{{standard:'Bundled apps',optional:'Optional services',other:'Needs review'}[group]} · {list.length}</summary>{list.map(p=><p key={p.package}>{p.label} · {p.package}</p>)}</details>)}

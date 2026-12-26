@@ -1,5 +1,11 @@
 # Gander Home pilot
 
+Select any tile and search Material Design Icons by name, for example mdi:television-play, mdi:movie-open-play or mdi:youtube. Choose an individual color or follow the theme accent. Custom PNG, WebP and JPEG files are flattened in the browser. Do not use personal or confidential images for shared setups. Save PNG exports the selected tile; Save revision keeps editing choices in browser storage. Artwork is included in new layouts, not in appearance-only themes. Existing devices can receive three verified PNGs in Downloads for manual assignment. Repeated changes with different artwork leave separate files.
+
+Check the household device, close the player and choose Apply TumbleTV colors. A compatible build confirms the appearance-only command. Restore local colors removes that overlay. Changes appear the next time the TV opens TumbleTV. The controller does not launch the app or send credentials. Choose individual colors locally in TumbleTV to override the remote palette.
+
+Material Design Icons: https://pictogrammers.com/library/mdi/ and https://github.com/Templarian/MaterialDesign-JS/blob/master/LICENSE
+
 Build the web client before compiling the server, or use the included Dockerfile. Open Gander Home in the signed-in LAN console. No new background workers or external media queries are required.
 
 ## Household

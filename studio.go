@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 	"time"
 )
 
-// Only fixed artwork and bounded presentation fields cross the recipient boundary.
+// PNGs are dimension checked, decoded and re-encoded. No paths or source metadata.
 type homeDesign struct {
+	Art               map[string]string `json:",omitempty"`
 	Palette           string
 	Player            string
 	Order             []string
@@ -35,8 +37,43 @@ var swatches = map[string]color.RGBA{"Midnight": {15, 33, 39, 255}, "Glacier": {
 var accentPattern = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 
 func (d homeDesign) valid() bool {
+	if len(d.Art) > 0 {
+		if len(d.Art) != 3 {
+			return false
+		}
+		for _, id := range d.Order {
+			if _, err := tilePNG(d.Art[id]); err != nil {
+				return false
+			}
+		}
+	}
 	_, ok := swatches[d.Palette]
 	return ok && accentPattern.MatchString(d.Accent) && (d.Player == "tiviate" || d.Player == "tumbletv") && len(d.Order) == 3 && slices.Contains(d.Order, d.Player) && slices.Contains(d.Order, "silo") && slices.Contains(d.Order, "electriceel") && d.Gap >= 1 && d.Gap <= 16 && d.Size >= 5 && d.Size <= 15 && d.Radius >= 0 && d.Radius <= 10
+}
+func tilePNG(s string) (image.Image, error) {
+	bad := errors.New("expected a 512 by 288 PNG tile")
+	if len(s) > 850000 || !strings.HasPrefix(s, "data:image/png;base64,") {
+		return nil, bad
+	}
+	raw, e := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "data:image/png;base64,"))
+	if e != nil {
+		return nil, bad
+	}
+	cfg, e := png.DecodeConfig(bytes.NewReader(raw))
+	if e != nil || cfg.Width != 512 || cfg.Height != 288 {
+		return nil, bad
+	}
+	im, e := png.Decode(bytes.NewReader(raw))
+	if e != nil {
+		return nil, bad
+	}
+	clean := image.NewRGBA(im.Bounds())
+	for y := 0; y < 288; y++ {
+		for x := 0; x < 512; x++ {
+			clean.Set(x, y, im.At(x, y))
+		}
+	}
+	return clean, nil
 }
 func (d homeDesign) tint() color.RGBA {
 	v, _ := strconv.ParseUint(d.Accent[1:], 16, 32)
@@ -81,7 +118,8 @@ func (d homeDesign) icon(id string) image.Image {
 	}
 	switch id {
 	case "electriceel":
-		path(273, 57, 199, 155, 257, 155, 239, 231, 313, 128, 255, 128, 273, 57)
+		path(168, 78, 344, 78, 366, 100, 366, 188, 344, 210, 168, 210, 146, 188, 146, 100, 168, 78)
+		path(238, 111, 295, 144, 238, 177, 238, 111)
 	case "silo":
 		path(183, 90, 329, 90, 329, 207, 183, 207, 183, 90)
 		path(163, 112, 163, 185)
@@ -128,7 +166,7 @@ func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
 		settings["internal.default_category_id"] = 23
 		apps := map[string]any{}
 		items := []string{}
-		titles := map[string]string{d.Player: "Live TV", "silo": "Library", "electriceel": "Videos"}
+		titles := map[string]string{d.Player: "Live TV", "silo": "Movies & TV", "electriceel": "YouTube"}
 		for _, id := range d.Order {
 			key := keys[id]
 			if !strings.HasPrefix(key, "app:"+homePackages[id]+"/") {
@@ -136,7 +174,15 @@ func (d homeDesign) archive(keys map[string]string) ([]byte, error) {
 			}
 			items = append(items, key)
 			apps[key] = map[string]string{"title": titles[id], "iconUri": "file://qlauncher-files:/icons/" + id + ".png"}
-			if e := add("assets/icons/"+id+".png", d.icon(id)); e != nil {
+			im := d.icon(id)
+			if d.Art != nil && len(d.Art) > 0 {
+				var err error
+				im, err = tilePNG(d.Art[id])
+				if err != nil {
+					return nil, err
+				}
+			}
+			if e := add("assets/icons/"+id+".png", im); e != nil {
 				return nil, e
 			}
 		}
@@ -225,7 +271,97 @@ func stageLayout(a ADB, d homeDesign) error {
 	return nil
 }
 
+func stageHomeIcons(a ADB, d homeDesign) error {
+	if !d.valid() || len(d.Art) != 3 {
+		return errors.New("select three valid icons")
+	}
+	dir, e := os.MkdirTemp(dataDir, "icons-")
+	if e != nil {
+		return errors.New("cannot stage icons")
+	}
+	defer os.RemoveAll(dir)
+	for _, id := range d.Order {
+		im, e := tilePNG(d.Art[id])
+		if e != nil {
+			return e
+		}
+		var data bytes.Buffer
+		if png.Encode(&data, im) != nil {
+			return errors.New("cannot render icon")
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256(data.Bytes()))
+		dst := "/sdcard/Download/Gander-" + id + "-" + digest[:12] + ".png"
+		src := dir + "/" + id + ".png"
+		if os.WriteFile(src, data.Bytes(), 0600) != nil {
+			return errors.New("cannot stage icon")
+		}
+		if _, e := a.run(time.Minute, "push", src, dst); e != nil {
+			return errors.New("check Downloads; icon transfer incomplete")
+		}
+		out, e := a.sh("sha256sum", dst)
+		if e != nil || !strings.HasPrefix(out, digest+" ") {
+			return errors.New("could not verify icon transfer")
+		}
+	}
+	return nil
+}
+
 func registerStudio(m *http.ServeMux) {
+	m.HandleFunc("POST /api/home/player-style", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID, Palette, Accent string
+			Reset               bool
+			Tiles               *homeDesign
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 3<<20))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil {
+			writeErr(w, errors.New("invalid player design"))
+			return
+		}
+		if _, ok := swatches[req.Palette]; !ok || !accentPattern.MatchString(req.Accent) {
+			writeErr(w, errors.New("invalid palette"))
+			return
+		}
+		b, ok := boxByID(req.ID)
+		if !ok || normalizedSerial(b.Serial) == "" {
+			writeErr(w, errors.New("verify the saved TV first"))
+			return
+		}
+		if req.Tiles != nil && (req.Reset || !req.Tiles.valid() || len(req.Tiles.Art) != 3) {
+			writeErr(w, errors.New("invalid icons"))
+			return
+		}
+		if hold := roomHold(loadState(), b); hold != "" {
+			writeErr(w, errors.New(hold))
+			return
+		}
+		a, e := connect(b.ID, func(string) {})
+		if e != nil || adbDeviceSerial(a) != b.Serial {
+			writeErr(w, errors.New("TV identity not verified"))
+			return
+		}
+		if hold := localHold(a, homePackages["tumbletv"]); hold != "" {
+			writeErr(w, errors.New(hold))
+			return
+		}
+		user, e := a.sh("am", "get-current-user")
+		current, ok := boxByID(b.ID)
+		if e != nil || user != "0" || !ok || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
+			writeErr(w, errors.New("main profile or identity changed"))
+			return
+		}
+		if req.Tiles != nil {
+			e = stageHomeIcons(a, *req.Tiles)
+		} else {
+			e = sendPlayerStyle(a, req.Palette, req.Accent, req.Reset)
+		}
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		writeJSON(w, map[string]bool{"accepted": true})
+	})
 	m.HandleFunc("POST /api/home/theme", func(w http.ResponseWriter, r *http.Request) {
 		var d homeDesign
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
@@ -311,4 +447,19 @@ func registerStudio(m *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, map[string]any{"home": home, "versions": versions, "missing": missing, "disabled": disabled, "sweep": classifySweep(info, on, keep), "free": freeMiB(df), "backup": info.HasBackup})
 	})
+}
+
+func sendPlayerStyle(a ADB, palette, accent string, reset bool) error {
+	if _, ok := swatches[palette]; !ok || !accentPattern.MatchString(accent) {
+		return errors.New("invalid player colors")
+	}
+	palette = strings.ToLower(palette)
+	if reset {
+		palette = "reset"
+	}
+	out, e := a.sh("am", "broadcast", "--user", "0", "-a", "tv.vanilla.live.HOME_STYLE", "-n", "tv.vanilla.live/.HomeStyleReceiver", "--es", "palette", palette, "--es", "rgb", accent[1:])
+	if e != nil || !strings.Contains(out, "result=1, data=\"GANDER_STYLE_OK\"") {
+		return errors.New("no acknowledgement; check that the Gander-compatible TumbleTV build is installed")
+	}
+	return nil
 }

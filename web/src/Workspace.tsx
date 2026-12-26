@@ -39,6 +39,7 @@ export default function Workspace({page,server}:{page:string;server?:string}){
  ['ChanMesh','Operations and streams',Radio,mesh,'dashboard'],
  ['Guide Studio','Edit the channel lineup',Layers,mesh,'studio'],
  ['Gander','Household overview',Monitor,base,'overview'],
+ ['Gander Home','Theme studio, icons and compliance',LayoutGrid,base,'home'],
  ['Guide inbox','ChanMesh · Newly discovered content',Inbox,mesh,'discovery'],
  ['Review queue','ChanMesh · Channel matching',Layers,mesh,'review'],
  ['Users & devices','ChanMesh · Accounts and limits',Users,mesh,'devices'],

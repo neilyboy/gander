@@ -3,7 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image"
 	"image/png"
 	"io"
 	"net/http"
@@ -11,6 +13,32 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestTileValidation(t *testing.T) {
+	d := sampleDesign()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, d.icon("silo")); err != nil {
+		t.Fatal(err)
+	}
+	data := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	d.Art = map[string]string{"silo": data, "tumbletv": data, "electriceel": data}
+	if !d.valid() {
+		t.Fatal("expected valid tiles")
+	}
+	buf.Reset()
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"https://example.invalid/icon", "data:image/svg+xml;base64,AAAA", "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), data[:len(data)/2]} {
+		d.Art["silo"] = bad
+		if d.valid() {
+			t.Fatal("bad tile accepted")
+		}
+	}
+	if sendPlayerStyle(ADB{}, "unknown", "#123456", false) == nil || sendPlayerStyle(ADB{}, "Glacier", "bad", false) == nil {
+		t.Fatal("unbounded style")
+	}
+}
 
 func sampleDesign() homeDesign {
 	return homeDesign{Palette: "Midnight", Player: "tumbletv", Order: []string{"silo", "tumbletv", "electriceel"}, Clock: true, Titles: true, Gap: 9, Size: 11, Radius: 5, Accent: "#87f4ce"}
