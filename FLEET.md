@@ -20,6 +20,8 @@ The baseline never transfers account sessions, sign-in details, VPN peers or pri
 
 ### Verify the result
 
+If a previous Vanilla launcher intercepts Home after reboot, select **Disable conflicting Vanilla launcher** during matching. This only targets the separate tv.vanilla.launcher package when its Home button service and QLauncher are both configured and a stock Home handler remains available. An app selected for the row or kept in the device's desired apps is excluded. The operation disables rather than uninstalls. Use Android app settings to re-enable it.
+
 Check the Home button, app order, labels and clock position, then open the guide and test remote focus. A verified player scene means the player acknowledged saving the appearance. It does not prove service authorization, video playback or a working VPN. Confirm optional account activation on each new installation. For a future launcher upgrade, test capture, import, Home and reboot on the reference before refreshing the baseline.
 
 ## Friends & Family

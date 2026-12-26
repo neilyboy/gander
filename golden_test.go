@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+func TestLegacyConflict(t *testing.T) {
+	services := legacyHome + "/" + legacyHome + ".HomeButtonService:" + matchLauncher + "/.system.QLAccessibilityService"
+	homes := legacyHome + "/.MainActivity\n" + matchLauncher + "/.MainActivity"
+	full := homes + "\ncom.google.android.tvlauncher/.Home"
+	if !legacyConflict(full, services) || legacyConflict(homes, services) || legacyConflict(full, strings.Replace(services, "HomeButtonService", "Other", 1)) || legacyConflict("other."+full, services) || legacyConflict(full, "") {
+		t.Fatal("incorrect legacy Home scope")
+	}
+}
+
 func TestSlateControl(t *testing.T) {
 	nodes := []uiNode{
 		{Package: matchLauncher, Text: "Import", Bounds: "[0,10][100,60]"},

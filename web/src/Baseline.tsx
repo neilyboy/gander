@@ -14,7 +14,8 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [match,setMatch]=useState(false)
  const [clean,setClean]=useState(false)
  const [interrupt,setInterrupt]=useState(false)
- function resetMode(){setMatch(false);setClean(false);setInterrupt(false);setRows([])}
+ const [legacy,setLegacy]=useState(false)
+ function resetMode(){setMatch(false);setClean(false);setInterrupt(false);setLegacy(false);setRows([])}
  const [busy,setBusy]=useState(false)
  const [error,fail]=useState('')
  const [sent,queued]=useState(false)
@@ -32,7 +33,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  async function submit(){
   if(!review||!base||!picked.length||busy)return
   setBusy(true);fail('')
-  try{await api('/api/baseline/queue',{Key:base.Key,Revision:revision,Boxes:picked,HomeRows:rows,MatchHome:match,CleanExtras:match&&clean,Interrupt:match&&interrupt});pick([]);resetMode();setReview(false);queued(true)}
+  try{await api('/api/baseline/queue',{Key:base.Key,Revision:revision,Boxes:picked,HomeRows:rows,MatchHome:match,CleanExtras:match&&clean,Interrupt:match&&interrupt,RetireLegacy:match&&legacy});pick([]);resetMode();setReview(false);queued(true)}
   catch(e){fail((e as Error).message)}finally{setBusy(false)}
  }
  return <section className="card baseline">
@@ -50,6 +51,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
     {base.Bundle?<><label className="check"><input type="checkbox" checked={match} onChange={e=>{resetMode();setMatch(e.target.checked)}}/>Match apps and home</label>
     {match&&<><p>Install pinned QLauncher and supported apps, wake the TV and replace its launcher layout. Previous layout settings will be overwritten. No account or tunnel changes.</p>
     <label className="check"><input type="checkbox" checked={clean} onChange={e=>setClean(e.target.checked)}/>Disable eligible factory YouTube, YouTube Music, Play Games, Netflix and Netflix helper</label>
+    <label className="check"><input type="checkbox" checked={legacy} onChange={e=>setLegacy(e.target.checked)}/>Disable conflicting Vanilla launcher after verifying QLauncher and stock Home</label>
     <label className="check"><input type="checkbox" checked={interrupt} onChange={e=>setInterrupt(e.target.checked)}/>Interrupt playback now (first attempt within 30 minutes only)</label></>}</>:<p>Refresh from the reference TV at Home to capture compatible app builds.</p>}
     <button disabled={busy} onClick={()=>{pick(picked.length===rooms.length?[]:rooms.map(b=>b.id));setRows([])}}>{picked.length===rooms.length?'Clear selection':'Select all except reference'}</button>
     {rooms.map(b=><div key={b.id} className="baselineRoom">
@@ -59,6 +61,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
     <button className="primary" disabled={!picked.length||busy} onClick={()=>{setReview(true);queued(false)}}>Review rollout ({picked.length})</button>
   </details>}
   {base&&review&&<div className="baselinePick"><h3>Review deployment</h3>
+   {match&&legacy&&<p>Disable the old Vanilla launcher if its Home button service conflicts. TumbleTV is a separate app.</p>}
    {picked.map((id,i)=><p key={id}><b>{i+1}. {name(id)}</b> · Exact player + scene · {match?'Match apps and replace launcher layout':rows.includes(id)?'Back up and replace home row':'Keep launcher'}</p>)}
    {match&&<p>QLauncher + {base.Tiles.map(id=>base.Names?.[id]||labels[id]||id).join(' / ')} · {clean?'Disable eligible factory extras':'Keep factory apps'} · {interrupt?'Stop playback on first attempt within 30 minutes':'Wait for idle'}. Existing layout will be overwritten.</p>}
    <p>Verified TVs with TumbleTV installed only. Offline TVs retry until cancelled. No downgrades or reboots. {picked.length>1?'The first TV must pass review before the rest proceed.':''}</p>

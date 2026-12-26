@@ -24,6 +24,7 @@ type planState struct {
 	Jobs     []fleetJob
 }
 type fleetJob struct {
+	RetireLegacy                             bool `json:",omitempty"`
 	MatchHome, CleanExtras, Interrupt        bool
 	Golden                                   *goldenSpec `json:",omitempty"`
 	Independent                              bool

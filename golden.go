@@ -21,6 +21,7 @@ type goldenSpec struct {
 	Names                            map[string]string
 }
 type goldenRequest struct {
+	RetireLegacy                      bool
 	MatchHome, CleanExtras, Interrupt bool
 	Address, Key                      string
 	Revision                          int64
@@ -110,10 +111,11 @@ func goldenPlan(p *planState, r goldenRequest, s AppState, now time.Time) (fleet
 		return j, err
 	}
 	j.Golden = g
-	if (r.CleanExtras || r.Interrupt) && !r.MatchHome || r.MatchHome && (len(r.HomeRows) > 0 || !validBundle(*g)) {
+	if (r.CleanExtras || r.Interrupt || r.RetireLegacy) && !r.MatchHome || r.MatchHome && (len(r.HomeRows) > 0 || !validBundle(*g)) {
 		return fleetJob{}, errors.New("capture a compatible home bundle before matching TVs")
 	}
 	j.MatchHome, j.CleanExtras, j.Interrupt = r.MatchHome, r.CleanExtras, r.Interrupt
+	j.RetireLegacy = r.RetireLegacy
 	j.Title = fmt.Sprintf("Household · %s · TumbleTV %d", g.Theme.Scene, g.Version)
 	if j.MatchHome {
 		j.Title += " · Apps + home"

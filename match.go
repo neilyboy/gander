@@ -12,6 +12,60 @@ import (
 // supported when that app is already present; never clone its private data.
 const matchLauncher = "org.cygnusx1.qlauncher"
 
+const legacyHome = "tv.vanilla.launcher"
+
+func legacyConflict(homes, services string) bool {
+	candidates := strings.Fields(homes)
+	has := func(pkg string) bool {
+		for _, s := range candidates {
+			if strings.HasPrefix(s, pkg+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	return has(legacyHome) && has(matchLauncher) && (has("com.google.android.apps.tv.launcherx") || has("com.google.android.tvlauncher")) &&
+		hasHomeOverride(matchLauncher, services) && slices.Contains(strings.Split(services, ":"), legacyHome+"/"+legacyHome+".HomeButtonService")
+}
+
+func retireLegacyHome(a ADB, b BoxRecord, g goldenSpec, same func() bool) bool {
+	if keptPackages(append(slices.Clone(g.Tiles), b.DesiredApps...))[legacyHome] {
+		return true
+	}
+	homes, e := a.sh("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+	services, err := a.sh("settings", "get", "secure", "enabled_accessibility_services")
+	if err != nil || e != nil || !strings.Contains(homes, matchLauncher+"/") {
+		return false
+	}
+	if !slices.Contains(strings.Split(services, ":"), legacyHome+"/"+legacyHome+".HomeButtonService") {
+		return true
+	}
+	if switchedOff(a)[legacyHome] {
+		return true
+	}
+	if !legacyConflict(homes, services) || !same() || foregroundPackage(a) != matchLauncher || localHold(a, "tv.vanilla.live") != "" {
+		return false
+	}
+	_, digest := apkOnTV(a, matchLauncher)
+	if digest != g.Launcher || !same() {
+		return false
+	}
+	out, err := a.sh("pm", "disable-user", "--user", "0", legacyHome)
+	if err != nil || !strings.Contains(out, "disabled-user") {
+		return false
+	}
+	_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
+	time.Sleep(4 * time.Second)
+	if !same() {
+		return false
+	}
+	if !switchedOff(a)[legacyHome] || foregroundPackage(a) != matchLauncher {
+		_, _ = a.sh("pm", "enable", "--user", "0", legacyHome)
+		return false
+	}
+	return true
+}
+
 var portableApps = map[string]string{
 	"gander-launcher": matchLauncher, "silo": siloPackage, "electriceel": "org.cygnusx1.electriceel.stable",
 }
@@ -233,6 +287,9 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 	}
 	if !syncScene(a, g.Theme, silent) {
 		return "failed", "Player did not acknowledge scene"
+	}
+	if j.RetireLegacy && !retireLegacyHome(a, b, g, same) {
+		return "failed", "Check legacy Home conflict and stock fallback"
 	}
 	if err := updateSetup(b.Serial, func(s *savedSetup) {
 		s.Name = b.Name
