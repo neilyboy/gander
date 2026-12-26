@@ -339,9 +339,14 @@ func runSetup(r setupRequest, log logger) error {
 		need("wireguard", "tv-file-picker")
 	}
 	if r.Silo != nil {
-		need("silo")
+		if _, err := resolveSilo(info.Serial, *r.Silo); err != nil {
+			return err
+		}
 	}
 	for _, id := range r.Tiles {
+		if id == "silo" && r.Silo != nil {
+			continue
+		}
 		if !strings.HasPrefix(id, "pkg:") && (id != "tumbletv" || r.ChanMesh == nil) {
 			need(id)
 		}
@@ -373,21 +378,19 @@ func runSetup(r setupRequest, log logger) error {
 
 	if r.Silo != nil {
 		log("==> Silo")
-		login := siloLogin{URL: strings.TrimSpace(r.Silo.URL), Username: strings.TrimSpace(r.Silo.Username), Password: r.Silo.Password}
-		if login.Password == "" {
-			setupMu.Lock()
-			saved := readSetups()[setupKey(info.Serial)]
-			setupMu.Unlock()
-			if saved.SiloURL == login.URL && saved.SiloUser == login.Username {
-				login.Password = decryptSecret(saved.SiloPass)
+		err := applySilo(info.Serial, *r.Silo, func(login siloLogin) error {
+			app, ok := catalogAppByID("silo")
+			if !ok || !app.Enabled || app.PackageName != siloPackage || app.Repo != "Silo-Server/silo-android" || app.DirectURL != "" {
+				return errors.New("check the official Silo TV catalog entry")
 			}
-		}
-		err := signInSilo(a, login, log)
-		if err == nil || login.Password != "" {
-			_ = updateSetup(info.Serial, func(s *savedSetup) {
-				s.SiloURL, s.SiloUser, s.SiloPass = login.URL, login.Username, encryptSecret(login.Password)
-			})
-		}
+			if err := installBuild(a, app, log); err != nil {
+				return err
+			}
+			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+				return errors.New("box identity changed before Silo sign-in")
+			}
+			return signInSilo(a, login, log)
+		})
 		if err != nil {
 			fail("Silo", err)
 		}

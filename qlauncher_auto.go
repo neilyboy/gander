@@ -15,6 +15,8 @@ import (
 )
 
 type uiNode struct {
+	Package   string
+	Password  bool
 	ID        string
 	Text      string
 	Class     string
@@ -25,8 +27,7 @@ type uiNode struct {
 }
 
 func dumpUINodes(a ADB) ([]uiNode, error) {
-	_, _ = a.sh("uiautomator", "dump", "/sdcard/qlauncher-ui.xml")
-	out, err := a.sh("cat", "/sdcard/qlauncher-ui.xml")
+	out, err := a.sh("sh", "-c", `f=$(mktemp /data/local/tmp/gander-ui.XXXXXX) || exit 1; trap 'rm -f "$f"' EXIT; uiautomator dump "$f" >/dev/null && cat "$f"`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +52,10 @@ func dumpUINodes(a ADB) ([]uiNode, error) {
 		var n uiNode
 		for _, at := range se.Attr {
 			switch at.Name.Local {
+			case "package":
+				n.Package = at.Value
+			case "password":
+				n.Password = at.Value == "true"
 			case "text":
 				n.Text = at.Value
 			case "resource-id":
