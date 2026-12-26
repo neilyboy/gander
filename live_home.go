@@ -12,6 +12,7 @@ import (
 type homeEvidence struct {
 	Clock, Row        string
 	Visible, Expected int
+	ClockSize         int
 }
 
 // Keep the UI hierarchy local. Only launcher test tags and geometry count.
@@ -43,6 +44,11 @@ func measureHome(nodes []uiNode, side string, packages []string) homeEvidence {
 		}
 		x, y := (l+r)/2, (top+bottom)/2
 		id := strings.TrimPrefix(n.ID, matchLauncher+":id/")
+		if raw, ok := strings.CutPrefix(id, "status_bar_gander_"); ok {
+			if sp, err := strconv.Atoi(raw); err == nil && sp >= 16 && sp <= 64 {
+				out.ClockSize = sp
+			}
+		}
 		if id == "clock" {
 			cx, cy = x, y
 			clocks++
@@ -96,6 +102,35 @@ func measureHome(nodes []uiNode, side string, packages []string) homeEvidence {
 	return out
 }
 
+func layoutPass(v homeEvidence, side string, requireSize bool) bool {
+	return v.Expected > 0 && v.Visible == v.Expected && v.Row == "Matches" && strings.EqualFold(v.Clock, side+" · matches") && (!requireSize || v.ClockSize == 24)
+}
+
+func visibleLayout(a ADB, b BoxRecord, g goldenSpec) (homeEvidence, error) {
+	var zero homeEvidence
+	packages := make([]string, 0, len(g.Tiles))
+	for _, id := range g.Tiles {
+		pkg, custom := strings.CutPrefix(id, "pkg:")
+		if !custom {
+			app, _ := catalogAppByID(id)
+			pkg = app.PackageName
+		}
+		if !packageName.MatchString(pkg) {
+			return zero, errors.New("Review app catalog")
+		}
+		packages = append(packages, pkg)
+	}
+	if b.Serial == "" || foregroundPackage(a) != matchLauncher || adbDeviceSerial(a) != b.Serial {
+		return zero, errors.New("Screen or identity changed")
+	}
+	nodes, err := dumpUINodes(a)
+	current, e := householdRecord(b.Address)
+	if err != nil || e != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial || foregroundPackage(a) != matchLauncher {
+		return zero, errors.New("Cannot confirm visible Home. Try again.")
+	}
+	return measureHome(nodes, g.Theme.Clock, packages), nil
+}
+
 func registerLiveHome(m *http.ServeMux) {
 	m.HandleFunc("POST /api/live-home", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -144,33 +179,23 @@ func registerLiveHome(m *http.ServeMux) {
 			return
 		}
 		_, hash := apkOnTV(a, matchLauncher)
-		if hash != g.Launcher {
+		allowed := hash == g.Launcher
+		if job := activePilot(p); job != nil && job.PilotApp == "gander-launcher" && job.PilotKey == g.Key && hash == job.Digest {
+			for _, target := range job.Targets {
+				if target.Serial == b.Serial && target.Attempts > 0 {
+					allowed = true
+				}
+			}
+		}
+		if !allowed {
 			writeErr(w, errors.New("Launcher differs from the saved build"))
 			return
 		}
-		packages := make([]string, 0, len(g.Tiles))
-		for _, id := range g.Tiles {
-			pkg, custom := strings.CutPrefix(id, "pkg:")
-			if !custom {
-				app, _ := catalogAppByID(id)
-				pkg = app.PackageName
-			}
-			if !packageName.MatchString(pkg) {
-				writeErr(w, errors.New("Review app catalog"))
-				return
-			}
-			packages = append(packages, pkg)
-		}
-		if foregroundPackage(a) != matchLauncher || adbDeviceSerial(a) != b.Serial {
-			writeErr(w, errors.New("Screen or identity changed"))
+		v, err := visibleLayout(a, b, *g)
+		if err != nil {
+			writeErr(w, err)
 			return
 		}
-		nodes, err := dumpUINodes(a)
-		current, e := householdRecord(q.Address)
-		if err != nil || e != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial || foregroundPackage(a) != matchLauncher {
-			writeErr(w, errors.New("Cannot confirm visible Home. Try again."))
-			return
-		}
-		writeJSON(w, measureHome(nodes, g.Theme.Clock, packages))
+		writeJSON(w, v)
 	})
 }

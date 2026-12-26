@@ -7,6 +7,24 @@ import (
 	"testing"
 )
 
+func TestUniversalLauncherOnly(t *testing.T) {
+	a := CatalogApp{ID: "gander-launcher", Repo: "neilyboy/qlauncher", Prerelease: true}
+	tag := "v0.2.0-gander.2"
+	h := strings.Repeat("e", 64)
+	asset := func(abi string) ghAsset {
+		name := "QLauncher-" + tag[1:] + "-" + abi + ".apk"
+		return ghAsset{Name: name, URL: "https://github.com/" + a.Repo + "/releases/download/" + tag + "/" + name, Digest: "sha256:" + h}
+	}
+	r := ghRelease{Tag: tag, Prerelease: true, Assets: []ghAsset{asset("arm64-v8a")}}
+	if compareRelease(a, h, r).Digest != "" {
+		t.Fatal("accepted wrong ABI")
+	}
+	r.Assets = append(r.Assets, asset("universal"))
+	if compareRelease(a, h, r).Digest != h {
+		t.Fatal("missing universal")
+	}
+}
+
 func TestAppSignerEvidence(t *testing.T) {
 	cert := strings.Repeat("b", 64)
 	good := "Signer #1 certificate SHA-256 digest: " + cert + "\n"
@@ -31,7 +49,7 @@ func TestAppSignerEvidence(t *testing.T) {
 	if compareSigners(old, candidate, cert, cert) != "Package mismatch" {
 		t.Fatal("package mismatch accepted")
 	}
-	if eligibleApp("gander-launcher") || eligibleApp("custom") {
+	if !eligibleApp("gander-launcher") || eligibleApp("custom") {
 		t.Fatal("unsafe app eligibility")
 	}
 }
@@ -66,5 +84,20 @@ func TestAppPromotionKeepsPlayer(t *testing.T) {
 	promotePlayer(&p, j)
 	if p.Golden.Bundle["silo"] != hash || p.Golden.Digest != "keep" || p.Golden.Key == "one" {
 		t.Fatal("incorrect promotion")
+	}
+	j.PilotKey = p.Golden.Key
+	j.PilotApp = "gander-launcher"
+	p.Golden.Launcher = "previous"
+	p.Golden.Bundle[j.PilotApp] = "previous"
+	p.Builds[hash] = stagedBuild{Digest: hash, Package: matchLauncher}
+	j.Status = "review"
+	promotePlayer(&p, j)
+	if p.Golden.Launcher != "previous" {
+		t.Fatal("early launcher promotion")
+	}
+	j.Status = "done"
+	promotePlayer(&p, j)
+	if p.Golden.Launcher != hash || p.Golden.Bundle[j.PilotApp] != hash || p.Golden.Digest != "keep" {
+		t.Fatal("launcher pins not promoted together")
 	}
 }

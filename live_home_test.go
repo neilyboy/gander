@@ -8,6 +8,31 @@ func TestLauncherSourceStatus(t *testing.T) {
 	}
 }
 
+func TestLauncherPilotRequiresSizeAndCompleteRow(t *testing.T) {
+	nodes := []uiNode{
+		{Package: matchLauncher, Bounds: "[0,0][1920,1080]"},
+		{Package: matchLauncher, ID: "clock", Bounds: "[80,20][240,110]"},
+		{Package: matchLauncher, ID: "card_app:example.app/.Main", Bounds: "[80,800][260,990]"},
+	}
+	check := func() homeEvidence { return measureHome(nodes, "left", []string{"example.app"}) }
+	if !layoutPass(check(), "left", false) || layoutPass(check(), "left", true) {
+		t.Fatal("legacy size not distinguished")
+	}
+	nodes = append(nodes, uiNode{Package: matchLauncher, ID: "status_bar_gander_24", Bounds: "[0,30][1920,140]"})
+	if !layoutPass(check(), "left", true) || layoutPass(check(), "right", true) {
+		t.Fatal("wrong clock evidence")
+	}
+	nodes[3].ID = "status_bar_gander_32"
+	if layoutPass(check(), "left", true) {
+		t.Fatal("wrong size accepted")
+	}
+	nodes[3].ID = "status_bar_gander_24"
+	nodes[2].ID = "card_app:example.other/.Main"
+	if layoutPass(check(), "left", true) {
+		t.Fatal("wrong app accepted")
+	}
+}
+
 func TestLiveHome(t *testing.T) {
 	nodes := []uiNode{
 		{Package: matchLauncher, Bounds: "[0,0][1920,1080]"},

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -36,6 +37,21 @@ func publicReleaseSource(a CatalogApp) bool {
 	return false
 }
 
+var launcherReleaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+-gander\.[0-9]+$`)
+
+// The pilot channel never changes the catalog's stable install selection.
+func reviewRelease(a CatalogApp) (CatalogApp, ghRelease, error) {
+	if a.ID == "gander-launcher" && publicReleaseSource(a) {
+		a.AssetMatch = "-universal.apk"
+		if rel, err := latestGitHubRelease(a.Repo, true); err == nil && launcherReleaseTag.MatchString(rel.Tag) {
+			a.Prerelease = true
+			return a, rel, nil
+		}
+	}
+	rel, err := latestReleaseForApp(a)
+	return a, rel, err
+}
+
 func compareRelease(a CatalogApp, pin string, r ghRelease) releaseReview {
 	out := releaseReview{ID: a.ID, Tag: r.Tag, Pin: pin, Status: "No matching APK"}
 	if r.Prerelease != a.Prerelease {
@@ -44,6 +60,9 @@ func compareRelease(a CatalogApp, pin string, r ghRelease) releaseReview {
 	}
 	var candidates []ghAsset
 	for _, file := range r.Assets {
+		if a.ID == "gander-launcher" && (!launcherReleaseTag.MatchString(r.Tag) || file.Name != "QLauncher-"+strings.TrimPrefix(r.Tag, "v")+"-universal.apk") {
+			continue
+		}
 		name := strings.ToLower(file.Name)
 		if !strings.HasSuffix(name, ".apk") || !strings.Contains(name, strings.ToLower(a.AssetMatch)) {
 			continue
@@ -112,7 +131,7 @@ func registerReleaseReview(m *http.ServeMux) {
 			a := apps[id]
 			row := releaseReview{ID: id, Pin: pin, Status: "Manual review"}
 			if publicReleaseSource(a) {
-				rel, e := latestReleaseForApp(a)
+				a, rel, e := reviewRelease(a)
 				if e != nil {
 					row.Status = "Check unavailable"
 				} else {

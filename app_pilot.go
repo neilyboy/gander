@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +42,9 @@ func bundleUses(g goldenSpec, h string) bool {
 	}
 	return false
 }
-func eligibleApp(id string) bool { return id == "silo" || id == "electriceel" }
+func eligibleApp(id string) bool {
+	return id == "silo" || id == "electriceel" || id == "gander-launcher"
+}
 
 type appReview struct {
 	ID, Key, Digest, Status string
@@ -87,7 +90,7 @@ func reviewAPK(g goldenSpec, id, digest string) (appReview, stagedBuild, error) 
 	next = old
 	second := first
 	if digest != pin {
-		rel, e := latestReleaseForApp(a)
+		a, rel, e := reviewRelease(a)
 		row := compareRelease(a, pin, rel)
 		if e != nil || row.Digest != digest || row.Status != "Different file" {
 			return out, next, errors.New("Release changed or ambiguous; review again")
@@ -225,7 +228,7 @@ func runAppPilot(j fleetJob, box BoxRecord, b stagedBuild) (string, string) {
 	if e != nil || old.Digest != pin || compareSigners(old, b, verifiedSigner(old.path), verifiedSigner(b.path)) != "Newer version · same signer" {
 		return "failed", "Signature or version mismatch"
 	}
-	state, note := installPinnedApp(box, b, pin)
+	state, note := installPinnedApp(box, b, pin, *p.Golden)
 	if state != "done" {
 		return state, note
 	}
@@ -237,10 +240,36 @@ func runAppPilot(j fleetJob, box BoxRecord, b stagedBuild) (string, string) {
 	if !ok || report.Apps[id] != "Exact" || !pilotMatches(report) {
 		return "failed", "Check app and household configuration"
 	}
+	if id == "gander-launcher" {
+		return "done", "Launcher checksum, Home routing, visible row and 24 sp clock verified"
+	}
 	return "done", "App checksum, Home and saved configuration verified"
 }
 
-func installPinnedApp(box BoxRecord, b stagedBuild, pin string) (string, string) {
+func stockFallback(a ADB) bool {
+	for _, pkg := range stockHomes {
+		if homeComponent(a, pkg) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func checkNewHome(a ADB, box BoxRecord, g goldenSpec) (string, string) {
+	if foregroundPackage(a) != matchLauncher {
+		return "waiting", "Return to QLauncher for visible verification"
+	}
+	v, e := visibleLayout(a, box, g)
+	if e != nil {
+		return "waiting", "Recheck visible Home"
+	}
+	if !layoutPass(v, g.Theme.Clock, true) || !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) || !stockFallback(a) {
+		return "failed", "Review clock, row, Home routing or stock fallback"
+	}
+	return "done", "Visible layout verified"
+}
+
+func installPinnedApp(box BoxRecord, b stagedBuild, pin string, g goldenSpec) (string, string) {
 	if !bench.TryLock() {
 		return "waiting", "Setup busy"
 	}
@@ -260,7 +289,11 @@ func installPinnedApp(box BoxRecord, b stagedBuild, pin string) (string, string)
 		return "waiting", "Offline or identity not verified"
 	}
 	_, installed := apkOnTV(a, b.Package)
+	launcher := b.Package == matchLauncher
 	if installed == b.Digest && installedVersionCode(a, b.Package) == b.Version {
+		if launcher {
+			return checkNewHome(a, box, g)
+		}
 		return "done", "Already installed"
 	}
 	if installed != pin {
@@ -269,7 +302,21 @@ func installPinnedApp(box BoxRecord, b stagedBuild, pin string) (string, string)
 	if hold := roomHold(loadState(), box); hold != "" {
 		return "waiting", hold
 	}
-	if hold := localHold(a, b.Package); hold != "" {
+	guardPkg := b.Package
+	if launcher {
+		guardPkg = "tv.vanilla.live"
+		if foregroundPackage(a) != matchLauncher {
+			return "waiting", "Return to QLauncher before update"
+		}
+		if !stockFallback(a) || !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) {
+			return "failed", "Cannot verify both Home routes"
+		}
+		v, e := visibleLayout(a, box, g)
+		if e != nil || !layoutPass(v, g.Theme.Clock, false) {
+			return "waiting", "Show the complete saved Home row and clock"
+		}
+	}
+	if hold := localHold(a, guardPkg); hold != "" {
 		return "waiting", "App or media active, or idle unknown"
 	}
 	space, _ := a.sh("df", "-k", "/data")
@@ -280,7 +327,7 @@ func installPinnedApp(box BoxRecord, b stagedBuild, pin string) (string, string)
 	if again != pin || fileSHA256(b.path) != b.Digest || !same() {
 		return "failed", "App or identity changed"
 	}
-	if localHold(a, b.Package) != "" || foregroundPackage(a) != matchLauncher {
+	if localHold(a, guardPkg) != "" || foregroundPackage(a) != matchLauncher || !same() {
 		return "waiting", "Return to managed Home"
 	}
 	raw, e := a.run(3*time.Minute, "install", "-r", b.path)
@@ -289,6 +336,22 @@ func installPinnedApp(box BoxRecord, b stagedBuild, pin string) (string, string)
 	}
 	if !same() || installedVersionCode(a, b.Package) != b.Version {
 		return "failed", "Recheck version and identity"
+	}
+	if launcher {
+		_, digest := apkOnTV(a, matchLauncher)
+		if digest != b.Digest || !same() {
+			return "failed", "Launcher changed; review installation"
+		}
+		time.Sleep(3 * time.Second)
+		fg := foregroundPackage(a)
+		if fg != matchLauncher {
+			if !slices.Contains(stockHomes, fg) || localHold(a, guardPkg) != "" || !same() {
+				return "waiting", "Return to Home for verification"
+			}
+			_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
+			time.Sleep(3 * time.Second)
+		}
+		return checkNewHome(a, box, g)
 	}
 	return "done", "Installed"
 }

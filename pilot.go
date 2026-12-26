@@ -178,6 +178,19 @@ func recheckPilot(id string) error {
 		if e != nil || !ok || !pilotMatches(report) || (j.PilotApp != "" && report.Apps[j.PilotApp] != "Exact") {
 			return errors.New("Cannot confirm reference build and configuration; check the TV and retry")
 		}
+		if j.PilotApp == "gander-launcher" {
+			if !bench.TryLock() {
+				return errAuditBusy
+			}
+			defer bench.Unlock()
+			a := ADB{path: findADB(), target: normalizeTarget(b.Address)}
+			if adbDeviceSerial(a) != t.Serial {
+				return errors.New("Check reference identity")
+			}
+			if state, _ := checkNewHome(a, b, *p.Golden); state != "done" {
+				return errors.New("Show the verified reference Home screen before approving")
+			}
+		}
 	}
 	return nil
 }
@@ -233,6 +246,9 @@ func promotePlayer(p *planState, j fleetJob) {
 			return
 		}
 		p.Golden.Bundle[j.PilotApp] = j.Digest
+		if j.PilotApp == "gander-launcher" {
+			p.Golden.Launcher = j.Digest
+		}
 		p.Golden.Key = randHex(16)
 		return
 	}

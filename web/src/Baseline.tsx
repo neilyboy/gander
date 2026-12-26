@@ -53,7 +53,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
   readHome(true);homeResult('')
   try{
    const v=await api('/api/live-home',{Address:room.address||room.id,Key:base.Key})
-   homeResult(name(room.id)+' · '+when(Date.now())+' · Clock: '+v.Clock+' · App row: '+v.Row+' ('+v.Visible+'/'+v.Expected+' visible)')
+   homeResult(name(room.id)+' · '+when(Date.now())+' · Clock: '+v.Clock+(v.ClockSize?' · '+v.ClockSize+' sp':' · size unavailable')+' · App row: '+v.Row+' ('+v.Visible+'/'+v.Expected+' visible)')
   }catch(e){homeResult(name(room.id)+' · '+(e as Error).message)}finally{readHome(false)}
  }
  const [watchApps,trackApps]=useState(()=>localStorage.getItem('watchBaselineApps')==='yes')
@@ -192,8 +192,8 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
   <button disabled={!source||busy||scanning||!!pilot||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
   {!source&&<small>Select a previously configured box to capture its baseline.</small>}</div>}
   {base&&!review&&<div className="verification">
-   <div className="checkHead"><b>TumbleTV release pilot</b><a href="#plans/history">Fleet history</a></div>
-   <label className="check"><input type="checkbox" checked={watch} disabled={busy} onChange={e=>{localStorage.setItem('watchPlayer',e.target.checked?'yes':'no');setWatch(e.target.checked)}}/>Check GitHub for release candidates</label>
+   <div className="checkHead"><b>App release pilots</b><a href="#plans/history">Fleet history</a></div>
+   <label className="check"><input type="checkbox" checked={watch} disabled={busy} onChange={e=>{localStorage.setItem('watchPlayer',e.target.checked?'yes':'no');setWatch(e.target.checked)}}/>Check GitHub for TumbleTV candidates</label>
    <small>Checks on opening Box setup and hourly while open in this browser. No automatic installs.</small>
    {releaseError&&<p role="alert">{releaseError}</p>}
    {pilot&&<p role="status"><b>{pilot.Title}</b> · {pilot.Status==='review'?'Awaiting approval in Fleet history':pilot.Status}<small>{pilot.Note}</small></p>}
@@ -221,7 +221,8 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
      {check&&check.Digest===row.Digest&&<div role="status">
       <p>{check.Status} · build {check.Saved}{check.Saved!==check.Release?' → '+check.Release:''}</p>
       <dl>{Object.entries(check.Rooms).map(([id,status])=><div key={id}><dt>{name(id)}</dt><dd>{status==='Same version · split'?'Split install · manual review':status}</dd></div>)}</dl>
-      {row.ID==='gander-launcher'?<small>Inspection only. The launcher will not be replaced.</small>:check.Ready&&!pilot&&rooms.length>0?
+      {row.ID==='gander-launcher'&&<small>Leave the TV on Home. Requires a stock fallback, the full app row and a matching clock side. The new build must report 24 sp.</small>}
+      {check.Ready&&!pilot&&rooms.length>0?
        <><small>Install in place at Home. {rooms.length} other TVs wait for approval. No uninstall or account reset.</small>
        <button disabled={busy||scanning||!!examining} onClick={()=>inspectApp(row,true)}>Start app pilot on {name(base.Reference)}</button></>:
        <small>{row.Pin===row.Digest?'Already pinned. No installation needed.':'No automatic installation. Review version, signature and room results.'}</small>}
@@ -231,7 +232,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
   </div>}
   {base?.Bundle&&!review&&<details className="verification">
    <summary>Check visible Home screen</summary>
-   <small>Leave the TV on QLauncher. Checks clock side and visible app order using Android’s UI tree, not a screenshot. No wake, remote input or changes. Artwork and font size are not measured.</small>
+   <small>Leave the TV on QLauncher. Checks clock side, reported size on supported builds and visible app order. No screenshot, wake, remote input or changes.</small>
    <div className="buttonrow">
     <select aria-label="TV to check" disabled={readingHome} value={homeID} onChange={e=>{chooseHome(e.target.value);homeResult('')}}>{boxes.map(b=><option key={b.id} value={b.id}>{name(b.id)}</option>)}</select>
     <button disabled={!homeID||busy||readingHome||scanning||!!examining} onClick={inspectVisibleHome}>{readingHome?'Reading Home…':'Check visible layout'}</button>

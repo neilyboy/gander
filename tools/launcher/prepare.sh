@@ -11,6 +11,9 @@ require() {
 require app/build.gradle.kts 'applicationId = "org.cygnusx1.qlauncher"'
 git apply --check "$here/clock-left.patch"
 git apply "$here/clock-left.patch"
+git apply --check "$here/clock-size.patch"
+git apply "$here/clock-size.patch"
+require "$src/ui/home/StatusBar.kt" '.testTag("status_bar_gander_" + settings[Keys.Clock.size])'
 require "$src/ui/home/StatusBar.kt" 'settings[Keys.Clock.left]'
 require "$src/ui/home/StatusBar.kt" 'if (clockLeft) TextAlign.Start'
 require "$src/ui/home/StatusBar.kt" 'if (clockLeft) placeables.last().place'
