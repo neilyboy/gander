@@ -4,6 +4,8 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+**Track launcher and other home apps** is an optional browser setting. It compares the baseline with GitHub metadata for built-in public repositories when Box setup opens and hourly while it stays open. A different file is not proof of a newer version or compatible Android signature. Direct URLs, custom sources and disabled entries remain manual. No APK is downloaded or installed by this check.
+
 **TumbleTV release pilot** checks the public upstream release-candidate channel when enabled in this browser, on opening Box setup and hourly while open. Start pilot downloads the reviewed asset, checks GitHub's SHA-256, Android package and newer version, and queues the reference TV first. Installation is in place, with playback checks and a verified backup of the prior APK. Android can refuse downgrades; this is not an automatic rollback or an account backup.
 
 Test the reference TV yourself before choosing **Fleet plans → History → Approve remaining boxes**. Approval repeats the reference inspection. The original baseline stays pinned until every target passes. During the pilot an ordinary baseline comparison may flag the newer player. Cancel stops pending work without undoing completed installs. Only a successful full rollout advances the player pin and starts a new baseline history.

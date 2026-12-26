@@ -8,6 +8,7 @@ const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'
 type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
 type Result={id:string;report?:Check;error?:string}
 type Run={At:number;Rooms:Record<string,Check|null>}
+type ReleaseRow={ID:string;Tag:string;Asset:string;Pin:string;Digest:string;Status:string}
 type Schedule={Key:string;Enabled:boolean;Next:number;Runs:Run[]}
 const when=(at:number)=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 function changes(v:Check|null,old:Check|null|undefined){
@@ -41,6 +42,18 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [watch,setWatch]=useState(()=>localStorage.getItem('watchPlayer')==='yes')
  const [releaseError,setReleaseError]=useState('')
  const [pilotStarted,setPilotStarted]=useState(false)
+ const [watchApps,trackApps]=useState(()=>localStorage.getItem('watchBaselineApps')==='yes')
+ const [appRows,showApps]=useState<ReleaseRow[]>()
+ const [appError,appFail]=useState('')
+ useEffect(()=>{
+  showApps(undefined);appFail('')
+  if(!base||!watchApps)return
+  let current=true
+  const check=()=>api('/api/release-review',{Key:base.Key}).then(rows=>{if(current){showApps(rows);appFail('')}}).catch(e=>{if(current){appFail(e.message);showApps(undefined)}})
+  check()
+  const timer=window.setInterval(check,3600000)
+  return ()=>{current=false;clearInterval(timer)}
+ },[watchApps,base?.Key])
  const [pilot,setPilot]=useState<{Title:string;Status:string;Note:string}|null>()
  useEffect(()=>{
   if(!base)return
@@ -166,6 +179,16 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
     </>}
    </>}
    {pilotStarted&&!pilot&&<p role="status">Pilot submitted. Check Fleet history for results and approval.</p>}
+   <label className="check"><input type="checkbox" checked={watchApps} onChange={e=>{localStorage.setItem('watchBaselineApps',e.target.checked?'yes':'no');trackApps(e.target.checked)}}/>Track launcher and other home apps</label>
+   <small>Compares saved files with published GitHub checksums on opening and hourly while open. A different file is not necessarily an upgrade. No APK downloads or installs.</small>
+   {watchApps&&appError&&<p role="alert">{appError}</p>}
+   {watchApps&&!appError&&!appRows&&<small>Checking releases…</small>}
+   {watchApps&&appRows?.map(row=><details className="checkRoom" key={row.ID}>
+    <summary><b>{base.Names?.[row.ID]||labels[row.ID]||row.ID}</b><span data-state={row.Status==='Different file'?'Review':''}>{row.Status}</span></summary>
+    <dl>{[['Release',row.Tag],['File',row.Asset],['Published SHA-256',row.Digest],['Saved SHA-256',row.Pin]].map(([label,value])=>value&&<div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {row.ID==='gander-launcher'&&<small>Keep the Gander build for the custom clock layout. Verify signing compatibility before replacing it.</small>}
+    {row.ID==='silo'&&<small>Compares the saved APK only. Split installs may use a different signing key.</small>}
+   </details>)}
   </div>}
   {base&&!review&&historyError&&<p role="alert">Scheduled history unavailable. Reload to check the baseline.</p>}
   {base&&!review&&schedule&&<div className="verification">
