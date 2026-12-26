@@ -13,10 +13,10 @@ const siloPackage = "org.siloserver.silo"
 // server address may be typed. Account authorization stays in Silo.
 func (s setupSilo) valid() error {
 	if s.Username != "" || s.Password != "" {
-		return errors.New("Silo password entry is disabled. Refresh Gander and pair with your phone")
+		return errors.New("Silo password entry is disabled. Refresh Gander and approve in your browser")
 	}
 	u, err := url.Parse(strings.TrimSpace(s.URL))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.ContainsAny(s.URL, "\\#") {
 		return errors.New("enter the HTTPS Silo server address without credentials, query or fragment")
 	}
 	for _, r := range s.URL {
@@ -145,6 +145,6 @@ func prepareSilo(a ADB, s setupSilo, log logger) error {
 		log("  + Silo profile picker visible")
 		return nil
 	}
-	log("  + Server reached. Scan the code on the TV with your phone to finish Silo pairing. No login submitted by Gander.")
+	log("  Silo approval pending. Open your Silo server's /activate page on this computer and verify the TV code. Setup is complete, not sign-in.")
 	return nil
 }

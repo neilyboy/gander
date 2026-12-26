@@ -1,5 +1,5 @@
 import Remote from './Remote'
-import Setup from './Setup'
+import Setup,{SiloApproval} from './Setup'
 import Workspace,{meshOrigin} from './Workspace'
 import Studio,{Design} from './Studio'
 import {Palette,Rocket} from 'lucide-react'
@@ -93,6 +93,8 @@ export default function App() {
   const [details, setDetails] = useState<Record<string, FleetDetails>>({});
   const [selected, setSelected] = useState('');
   const [operations, setOperations] = useState<Operation[]>([]);
+  const [siloJobs,setSiloJobs]=useState<Record<string,string>>({})
+  useEffect(()=>{if(!auth?.signedIn)setSiloJobs({})},[auth?.signedIn])
   const [toast, setToast] = useState('');
 
   const loadAuth = useCallback(async () => {
@@ -129,6 +131,7 @@ export default function App() {
   async function runOp(path: string, body: any, after?: () => void) {
     try {
       const op = await api<Operation>(path, body);
+      if(path==='/api/setup/deploy'&&body.silo?.url)setSiloJobs(old=>({...old,[op.id]:body.silo.url}))
       setOperations(prev => [op, ...prev.filter(x => x.id !== op.id)]);
       if (op.kind !== 'remote-control') setTab('operations');
       const timer = setInterval(async () => {
@@ -179,7 +182,7 @@ export default function App() {
       {tab === 'catalog' && <CatalogPage state={state} selected={selected} runOp={runOp} loadState={loadState} notify={notify} />}
       {tab === 'configs' && <ConfigsPage state={state} selected={selected} runOp={runOp} notify={notify} />}
       {tab === 'integrations' && <IntegrationsPage state={state} loadState={loadState} notify={notify} />}
-      {tab === 'operations' && <OperationsPage operations={operations} />}
+      {tab === 'operations' && <OperationsPage operations={operations} siloJobs={siloJobs} />}
       {tab === 'security' && <SecurityPage notify={notify} />}
       {selectedBox && ['fleet','catalog','configs','provision'].includes(tab) && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
     </main>
@@ -1045,7 +1048,7 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  </div>
 }
 
-function OperationsPage({ operations }: { operations: Operation[] }) {
+function OperationsPage({ operations,siloJobs }: { operations: Operation[];siloJobs:Record<string,string> }) {
   const [open, setOpen] = useState(operations[0]?.id || '');
   const logRef = useRef<HTMLPreElement>(null);
   useEffect(() => { if (!open && operations.length) setOpen(operations[0].id); }, [operations, open]);
@@ -1057,6 +1060,7 @@ function OperationsPage({ operations }: { operations: Operation[] }) {
       <div className="card oplist">{operations.map(op => <button key={op.id} className={cx('oprow', current?.id === op.id && 'selected')} onClick={() => setOpen(op.id)}><b>{op.kind}</b><span className={cx('status', op.status)}>{op.status}</span><small>{fmtTime(op.createdAt)}</small></button>)}{!operations.length && <p className="muted">No operations yet.</p>}</div>
       <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}
         {current.kind.startsWith('fleet-')&&<div aria-live="polite">{(current.logs||[]).filter(l=>/^(DONE|FAILED|SKIPPED) · /.test(l)).map((line,i)=>{const [status,...rest]=line.split(' · ');return <div key={i} className="target"><span className={'status '+(status==='SKIPPED'?'warning':status.toLowerCase())}>{status}</span> {rest.join(' · ')}</div>})}</div>}
+        {siloJobs[current.id]&&current.logs?.some(l=>l.includes('Silo approval pending'))&&<SiloApproval address={siloJobs[current.id]}/>}
         <pre ref={logRef}>{(current.logs||[]).join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
     </section>
   </>;

@@ -25,6 +25,16 @@ function Seg({label,value,items,set}:{label:string;value:string;items:readonly (
  return <div className="ctl"><span>{label}</span><div className="seg" role="group" aria-label={label}>{items.map(([v,l])=><button type="button" key={v} aria-pressed={value===v} onClick={()=>set(v)}>{l}</button>)}</div></div>
 }
 
+export function SiloApproval({address}:{address:string}){
+ let url:URL
+ try{url=new URL(address)}catch{return null}
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||address.includes('\\'))return null
+ return <div className="ovinfo"><strong>Approve in your browser</strong>
+  <p>When the TV shows a code, open Silo on <b>{url.host}</b>. Enter the eight digits there and check the TV and matching words before approving. No phone needed.</p>
+  <a href={url.origin+'/activate'} target="_blank" rel="noopener noreferrer" style={{color:'inherit',textDecoration:'underline'}}>Open Silo activation in a new tab</a>
+ </div>
+}
+
 export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{boxes:Box[];catalog:App[]};selected:string;api:(path:string,body?:any)=>Promise<any>;runOp:(path:string,body:any)=>Promise<void>;notify:(s:string)=>void;openTab:(t:string)=>void}){
  const [opts,setOpts]=useState<Options>()
  const [address,setAddress]=useState(selected||'')
@@ -168,9 +178,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
     <section className="card">
      <label className="check head"><input type="checkbox" checked={silo} onChange={e=>toggleSilo(e.target.checked)}/><h2><Film size={17}/> Silo</h2></label>
-     <p className="muted">Gander sets the server address. Finish sign-in with your phone using the code on the TV. Gander never types a Silo password.</p>
+     <p className="muted">Gander sets the server address. Approve the box in Silo from this computer or scan the TV code with your phone. Only Silo handles your login.</p>
      {silo&&<>
       <label>HTTPS server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
+      {ready&&<SiloApproval address={siloUrl.trim()}/>}
       <p className="muted">For an account change, sign out in Silo on the TV first. Pairing opens after any requested restart.</p>
       <button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>
@@ -182,7 +193,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
       {live&&<li>Live TV: {user.trim()||'shared login'}</li>}
-      {silo&&<li>Silo: finish pairing on your phone</li>}
+      {silo&&<li>Silo: approve in your browser after setup</li>}
       {!anything&&<li>Nothing picked yet</li>}
      </ul>
      <label className="check"><input type="checkbox" checked={reboot} onChange={e=>setReboot(e.target.checked)}/> Restart the box when finished</label>
