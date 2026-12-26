@@ -69,6 +69,9 @@ func (c *chanmeshClient) doJSON(method, path string, body any, out any) error {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized {
+		return errors.New("ChanMesh no longer accepts the admin password saved under Integrations. Enter the current one there, or leave the box login blank to use the shared household login")
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		var apiErr struct {
 			Error string `json:"error"`
