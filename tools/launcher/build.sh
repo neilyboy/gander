@@ -25,11 +25,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git clone --quiet --depth 1 --branch "$tag" "$upstream" "$work/src"
 cd "$work/src"
-if ! git apply --3way "$here/clock-left.patch"; then
-  echo "The clock patch no longer applies to $tag. Open StatusBar.kt, redo the small change by hand," >&2
-  echo "then refresh tools/launcher/clock-left.patch with: git diff > clock-left.patch" >&2
-  exit 1
-fi
+sh "$here/prepare.sh" "$work/src"
 version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
 [ -n "$version" ] || { echo "could not read the upstream version" >&2; exit 1; }
 sed -i "s/^\( *versionName = \)\"$version\"/\1\"$version-gander.$build\"/" app/build.gradle.kts

@@ -8,6 +8,18 @@ import (
 
 type releaseReview struct {
 	ID, Tag, Status, Asset, Digest, Pin string
+	Upstream, PatchStatus               string
+}
+
+func launcherSourceStatus(fork, upstream string) string {
+	version, build, ok := strings.Cut(strings.TrimPrefix(fork, "v"), "-gander.")
+	if !ok || version == "" || build == "" || upstream == "" {
+		return "Source comparison unavailable"
+	}
+	if version == strings.TrimPrefix(upstream, "v") {
+		return "Same upstream version"
+	}
+	return "Upstream differs · check clock patch"
 }
 
 // Only query built-in public repositories. A custom tile may contain a private
@@ -105,6 +117,12 @@ func registerReleaseReview(m *http.ServeMux) {
 					row.Status = "Check unavailable"
 				} else {
 					row = compareRelease(a, pin, rel)
+					if id == "gander-launcher" {
+						if upstream, err := latestGitHubRelease("cygnusx-1-org/qlauncher", false); err == nil && !upstream.Prerelease {
+							row.Upstream = upstream.Tag
+						}
+						row.PatchStatus = launcherSourceStatus(row.Tag, row.Upstream)
+					}
 				}
 			}
 			rows = append(rows, row)

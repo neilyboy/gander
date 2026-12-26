@@ -8,7 +8,7 @@ const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'
 type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
 type Result={id:string;report?:Check;error?:string}
 type Run={At:number;Rooms:Record<string,Check|null>}
-type ReleaseRow={ID:string;Tag:string;Asset:string;Pin:string;Digest:string;Status:string}
+type ReleaseRow={ID:string;Tag:string;Asset:string;Pin:string;Digest:string;Status:string;Upstream?:string;PatchStatus?:string}
 type AppCheck={Digest:string;Status:string;Saved:number;Release:number;Ready:boolean;Rooms:Record<string,string>}
 type Schedule={Key:string;Enabled:boolean;Next:number;Runs:Run[]}
 const when=(at:number)=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
@@ -43,6 +43,19 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [watch,setWatch]=useState(()=>localStorage.getItem('watchPlayer')==='yes')
  const [releaseError,setReleaseError]=useState('')
  const [pilotStarted,setPilotStarted]=useState(false)
+ const [homeID,chooseHome]=useState('')
+ const [homeStatus,homeResult]=useState('')
+ const [readingHome,readHome]=useState(false)
+ useEffect(()=>{chooseHome(base?.Reference||'');homeResult('')},[base?.Key,revision])
+ async function inspectVisibleHome(){
+  const room=boxes.find(b=>b.id===homeID)
+  if(!room||!base||readingHome)return
+  readHome(true);homeResult('')
+  try{
+   const v=await api('/api/live-home',{Address:room.address||room.id,Key:base.Key})
+   homeResult(name(room.id)+' · '+when(Date.now())+' · Clock: '+v.Clock+' · App row: '+v.Row+' ('+v.Visible+'/'+v.Expected+' visible)')
+  }catch(e){homeResult(name(room.id)+' · '+(e as Error).message)}finally{readHome(false)}
+ }
  const [watchApps,trackApps]=useState(()=>localStorage.getItem('watchBaselineApps')==='yes')
  const [appRows,showApps]=useState<ReleaseRow[]>()
  const [appError,appFail]=useState('')
@@ -198,7 +211,8 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
    {watchApps&&appError&&<p role="alert">{appError}</p>}
    {watchApps&&!appError&&!appRows&&<small>Checking releases…</small>}
    {watchApps&&appRows?.map(row=>{const check=evidence[row.ID];return <details className="checkRoom" key={row.ID}>
-    <summary><b>{base.Names?.[row.ID]||labels[row.ID]||row.ID}</b><span data-state={row.Status==='Different file'?'Review':''}>{row.Status}</span></summary>
+    <summary><b>{base.Names?.[row.ID]||labels[row.ID]||row.ID}</b><span data-state={row.Status==='Different file'||row.PatchStatus?.startsWith('Upstream differs')?'Review':''}>{row.Status}{row.PatchStatus?.startsWith('Upstream differs')?' · Patch review':''}</span></summary>
+    {row.PatchStatus&&<p>Upstream QLauncher {row.Upstream||'unknown'} · {row.PatchStatus}</p>}
     <dl>{[['Release',row.Tag],['File',row.Asset],['Published SHA-256',row.Digest],['Saved SHA-256',row.Pin]].map(([label,value])=>value&&<div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {row.ID==='gander-launcher'&&<small>Keep the Gander build for the custom clock layout. Verify signing compatibility before replacing it.</small>}
     {row.ID==='silo'&&<small>Compares the saved APK only. Split installs may use a different signing key.</small>}
@@ -215,6 +229,15 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
     </>}
    </details>})}
   </div>}
+  {base?.Bundle&&!review&&<details className="verification">
+   <summary>Check visible Home screen</summary>
+   <small>Leave the TV on QLauncher. Checks clock side and visible app order using Android’s UI tree, not a screenshot. No wake, remote input or changes. Artwork and font size are not measured.</small>
+   <div className="buttonrow">
+    <select aria-label="TV to check" disabled={readingHome} value={homeID} onChange={e=>{chooseHome(e.target.value);homeResult('')}}>{boxes.map(b=><option key={b.id} value={b.id}>{name(b.id)}</option>)}</select>
+    <button disabled={!homeID||busy||readingHome||scanning||!!examining} onClick={inspectVisibleHome}>{readingHome?'Reading Home…':'Check visible layout'}</button>
+   </div>
+   <p role="status">{homeStatus}</p>
+  </details>}
   {base&&!review&&historyError&&<p role="alert">Scheduled history unavailable. Reload to check the baseline.</p>}
   {base&&!review&&schedule&&<div className="verification">
    <div className="checkHead"><b>Automatic checks</b><button disabled={saving||busy} onClick={toggle}>{schedule.Enabled?'Pause checks':'Enable checks'}</button></div>
