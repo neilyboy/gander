@@ -68,3 +68,7 @@
 .tileEdit button{padding:8px 10px}
 .setup .tileChoices{max-height:none}
 @media(max-width:1060px){.setupGrid{grid-template-columns:100%}.setup .deployCard{position:static}}
+.fleetAudit{margin:18px 0;border-block:1px solid var(--line);padding:4px 0 16px}
+.auditItem{display:grid;gap:5px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.auditItem summary{cursor:pointer;color:var(--muted);font-size:13px}
+.auditItem small{display:block}

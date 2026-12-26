@@ -19,6 +19,8 @@ import (
 // it in one run: apps, tunnel, live TV sign-in, home screen,
 // restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
+	Reviewed   []string          `json:"reviewed,omitempty"`
+	Cleanup    bool              `json:"cleanup,omitempty"`
 	PlayerOnly *sceneUpdate      `json:"playerOnly,omitempty"`
 	Address    string            `json:"address"`
 	Theme      *slateTheme       `json:"theme,omitempty"`
@@ -101,6 +103,9 @@ func updateSetup(serial string, fn func(*savedSetup)) error {
 }
 
 func (r setupRequest) check() error {
+	if r.Cleanup && r.PlayerOnly != nil {
+		return errors.New("keep player updates separate from cleanup")
+	}
 	if strings.TrimSpace(r.Address) == "" {
 		return errors.New("pick a box")
 	}
@@ -288,6 +293,22 @@ func runSetup(r setupRequest, log logger) error {
 	if r.PlayerOnly != nil {
 		return updateScenePlayer(r.Address, *r.PlayerOnly, log)
 	}
+	if r.Cleanup {
+		b, e := householdRecord(r.Address)
+		if e != nil {
+			return e
+		}
+		if r.Theme == nil && r.VPN == nil && r.Silo == nil && r.ChanMesh == nil && !r.Reboot {
+			a, e := connect(b.Address, func(string) {})
+			if e != nil {
+				return errors.New("TV unavailable")
+			}
+			if r.Reviewed == nil {
+				return errors.New("compare the box before cleanup")
+			}
+			return cleanupSetup(a, b, r.Tiles, r.Reviewed, log)
+		}
+	}
 	log("==> Connecting to %s", normalizeTarget(r.Address))
 	a, err := connect(r.Address, func(m string) { log("  %s", m) })
 	if err != nil {
@@ -402,6 +423,14 @@ func runSetup(r setupRequest, log logger) error {
 		}
 	}
 
+	if r.Cleanup {
+		if len(problems) > 0 {
+			return errors.New("earlier setup steps failed; cleanup and restart skipped")
+		}
+		if err := cleanupSetup(a, box, r.Tiles, nil, log); err != nil {
+			return fmt.Errorf("factory cleanup: %w", err)
+		}
+	}
 	if r.Reboot {
 		log("==> Restarting the box")
 		time.Sleep(8 * time.Second)
@@ -707,6 +736,7 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	registerAudit(m)
 	registerTemplates(m)
 	m.HandleFunc("POST /api/setup/silo-status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

@@ -8,7 +8,27 @@ type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;cha
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
 type Tile={id:string;name:string;label?:string}
-type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean}
+type BoxTemplate={name:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};live:boolean;preview:boolean;silo:boolean;reboot:boolean;cleanup?:boolean}
+type Audit={versions:Record<string,number>;launcher:boolean;cleanup:string[];review:string[]}
+type AuditRow={name:string;report?:Audit;error?:string;layout:string}
+const baselineApps:Record<string,string>={'gander-launcher':'QLauncher',tumbletv:'TumbleTV',silo:'Silo',electriceel:'Electric Eel'}
+function comparison(row:AuditRow,base:Audit){
+ const a=row.report
+ if(!a)return row.error
+ const differences=Object.entries(baselineApps).flatMap(([id,label])=>{
+  const value=a.versions[id],ref=base.versions[id]
+  if(value==null)return [label+' missing or disabled']
+  if(ref==null)return [label+' not on reference']
+  return value===ref?[]:[label+(value>ref?' newer':' older')]
+ })
+ if(!a.launcher)differences.push('Check default launcher')
+ return differences.join(' · ')||'Four app versions and launcher match'
+}
+function layoutCheck(a?:Saved,b?:Saved){
+ if(!a?.theme||!b?.theme||!a.tiles||!b.tiles)return 'No saved layout to compare'
+ const equal=(Object.keys(a.theme) as (keyof Theme)[]).every(k=>a.theme![k]===b.theme![k])&&a.tiles.length===b.tiles.length&&a.tiles.every((id,i)=>id===b.tiles![i]&&a.names?.[id]===b.names?.[id])
+ return equal?'Saved layout matches':'Saved layout differs'
+}
 
 const builtIn:Record<string,string>={tumbletv:'Live TV',tiviate:'Live TV',electriceel:'YouTube',silo:'Silo'}
 const glyphs=['tumbletv','tiviate','electriceel','silo','jellyfin','cannoli']
@@ -78,14 +98,33 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [siloUrl,setSiloUrl]=useState('')
  const [reboot,setReboot]=useState(true)
  const [busy,setBusy]=useState(false)
+ const [cleanup,setCleanup]=useState(false)
+ const [rows,setRows]=useState<AuditRow[]>([])
+ const [scanning,setScanning]=useState(false)
  const target=address==='other'?other.trim():address
  const saved=opts?.saved?.[target]||opts?.saved?.[target+':5555']
+ const reference=state.boxes.find(b=>(b.address||b.id)===target)
+ async function compareFleet(){
+  if(!reference)return
+  setRows([]);setScanning(true)
+  try{
+   for(const b of [reference,...state.boxes.filter(x=>x.id!==reference.id)]){
+    const address=b.address||b.id
+    const row:AuditRow={name:b.name||b.id,layout:layoutCheck(opts?.saved?.[address]||opts?.saved?.[address+':5555'],saved)}
+    try{row.report=await api('/api/setup/audit',{address})}
+    catch(e){row.error=(e as Error).message}
+    setRows(old=>[...old,row])
+    if(b===reference&&!row.report)break
+   }
+  }finally{setScanning(false)}
+ }
  const load=()=>api('/api/setup').then(setOpts).catch(e=>notify(e.message))
  useEffect(()=>{void load()},[])
  useEffect(()=>{if(opts&&!saved)setTheme(opts.defaults)},[!!opts])
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
+  setCleanup(false);setRows([])
   setDraft('');setApplied('');setSharedOK(false)
   setFocus(0);setLook(true);setReboot(true)
   setLive(true);setUser(state.boxes.find(b=>(b.address||b.id)===target)?.chanmeshUser||'');setPreview(false);setRoute('home');setLockdown(false)
@@ -104,6 +143,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  function useProfile(p:BoxTemplate){
   if(!target||!opts)return
   setApplied(p.name);setDraft(p.name);setFocus(0);setSharedOK(false)
+  setCleanup(!!p.cleanup)
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
   setVpn(!!p.vpn);setRoute(p.vpn?.route||'home');setLockdown(!!p.vpn?.lockdown)
@@ -115,7 +155,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!name)return
   const exists=profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())
   if((remove||exists)&&!confirm((remove?'Remove':'Replace')+' profile “'+name+'”? This does not change any TV.'))return
-  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot}
+  const profile:BoxTemplate={name,live,preview:live&&preview,silo,reboot,cleanup}
   if(look){profile.theme=theme;profile.tiles=tiles.map(t=>t.id);profile.names=Object.fromEntries(tiles.filter(t=>t.name.trim()&&t.name.trim()!==nameOf(t.id)).map(t=>[t.id,t.name.trim()]))}
   if(vpn)profile.vpn={route,lockdown:route==='all'&&lockdown}
   setBusy(true)
@@ -143,6 +183,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  }
  const problems:string[]=[]
  if(!target)problems.push('Pick a box.')
+ if(cleanup&&!reference)problems.push('Save and verify this TV before factory cleanup.')
  if(applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
@@ -155,6 +196,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   const names:Record<string,string>={}
   tiles.forEach(t=>{if(t.name.trim()&&t.name.trim()!==nameOf(t.id))names[t.id]=t.name.trim()})
   const body:any={address:target,reboot:!onlySilo&&reboot}
+  if(!onlySilo&&cleanup)body.cleanup=true
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
   if(!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
   if(!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
@@ -174,9 +216,21 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
    <div>
     <section className="card">
      <h2>Box</h2>
-     <label>Which box<select value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
+     <label>Which box<select disabled={scanning} value={address} onChange={e=>setAddress(e.target.value)}><option value="">Pick a box</option>{state.boxes.map(b=><option key={b.id} value={b.address||b.id}>{b.name||b.id}</option>)}<option value="other">A box that is not in the fleet yet</option></select></label>
      {address==='other'&&<label>Its address on this network<input value={other} onChange={e=>setOther(e.target.value)} placeholder="192.168.1.50"/><small>Switch on network debugging on the box first. It joins the fleet when you deploy.</small></label>}
      {saved?.updatedAt&&<p className="muted">Last set up {new Date(saved.updatedAt).toLocaleString()}. The choices from that setup are loaded.</p>}
+     {reference&&<div className="fleetAudit">
+      <h3>Household comparison</h3>
+      <p className="muted">Read installed versions and the default launcher. Compare saved layouts, not live screen contents. VPN and accounts are excluded.</p>
+      <button disabled={scanning||busy||!opts} onClick={compareFleet}>{scanning?'Checking '+(rows.length+1)+' of '+state.boxes.length:'Compare household to '+(reference.name||reference.id)}</button>
+      <div aria-live="polite">{rows.map((r,i)=><div className="auditItem" key={i}>
+       <b>{r.name}{i===0?' · Reference':''}</b>
+       <span>{rows[0]?.report?comparison(r,rows[0].report):r.error}</span>
+       {r.report&&<><small>{r.layout} · {r.report.cleanup.length?r.report.cleanup.join(', ')+' enabled':'No factory changes needed'}</small>
+       {!!r.report.review.length&&<small>Review only: {r.report.review.join(', ')}</small>}
+       <details><summary>Version codes</summary>{Object.entries(baselineApps).map(([id,label])=><small key={id}>{label}: {r.report!.versions[id]??'Not enabled'}</small>)}</details></>}
+      </div>)}</div>
+     </div>}
      <h3>Deployment profiles</h3>
      <p className="muted">Pick a box, then load a profile to review and adjust it. Accounts, Silo addresses and VPN peers stay with each box.</p>
      <div className="profileShelf">{profiles.map(p=><button type="button" key={p.name} aria-pressed={applied===p.name} disabled={!target||!opts||busy} onClick={()=>useProfile(p)}>
@@ -253,9 +307,15 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
     <section className="card deployCard">
      <h2>Deploy</h2>
+     <label className="check"><input type="checkbox" checked={cleanup} onChange={e=>setCleanup(e.target.checked)}/><span>Include factory cleanup<small>Back up package states and disable stock YouTube, YouTube Music, Play Games, Netflix and its helper only when factory-installed and not selected. No uninstalls. Requires the managed home screen and an idle TV.</small></span></label>
+     {reference&&rows[0]?.report&&<button disabled={busy||scanning} onClick={()=>{
+      if(rows[0].report!.cleanup.length&&!confirm('Disable these factory apps on '+rows[0].name+' if still eligible? '+rows[0].report!.cleanup.join(', ')))return
+      void runOp('/api/setup/deploy',{address:target,cleanup:true,reviewed:rows[0].report!.cleanup,tiles:tiles.map(t=>t.id),reboot:false})
+     }}>{rows[0].report.cleanup.length?'Apply factory cleanup only':'Verify factory cleanup'}</button>}
      {applied&&<p className="muted">Starting from {applied}. Changes apply only to the selected TV.</p>}
      <ul className="plan">
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
+      {cleanup&&<li>Disable eligible factory extras</li>}
       {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
       {live&&<li>Live TV: {user.trim()||'shared login'}</li>}
       {silo&&<li>Silo: approve in your browser after setup</li>}

@@ -14,6 +14,7 @@ import (
 // Deliberately not a setupRequest. A profile cannot contain a device, peer,
 // service address or login. Applying it only fills a form, never runs a job.
 type boxTemplate struct {
+	Cleanup bool              `json:"cleanup,omitempty"`
 	Name    string            `json:"name"`
 	Theme   *slateTheme       `json:"theme,omitempty"`
 	Tiles   []string          `json:"tiles,omitempty"`
