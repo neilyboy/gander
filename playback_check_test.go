@@ -2,9 +2,32 @@ package main
 
 import (
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
 )
+
+func TestReaderFilter(t *testing.T) {
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("requires awk")
+	}
+	const failure = "1800000000.000 1 2 E LoadTask: java.lang.ArrayIndexOutOfBoundsException private\n"
+	const frame = "1800000000.001 1 2 E LoadTask: at androidx.media3.extractor.ts.H264Reader.consume(private)\n"
+	a := frameSample{pid: 1}
+	for raw, want := range map[string]string{
+		failure + frame: "H.264 video", frame: "", failure + frame + failure: "",
+		failure + strings.Replace(frame, "H264Reader", "Unknown", 1):   "",
+		failure + strings.Replace(frame, "0000.001", "0002.001", 1):    "",
+		failure + strings.Replace(frame, "H264Reader", "Ac3Reader", 1): "AC-3 audio",
+	} {
+		cmd := exec.Command("awk", "-v", "now=1800000005", counterFilter)
+		cmd.Stdin = strings.NewReader(raw)
+		out, err := cmd.Output()
+		if err != nil || strings.Contains(string(out), "private") || playbackResult(a, a, string(out)).Reader != want || playbackResult(a, frameSample{}, string(out)).Reader != "" {
+			t.Fatalf("unexpected filter output: %q %v", out, err)
+		}
+	}
+}
 
 func TestRecoveryHistoryOverlappingSamples(t *testing.T) {
 	a := frameSample{pid: 123}

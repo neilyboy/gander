@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Activity} from 'lucide-react'
 import PlaybackHistory from './PlaybackHistory'
 
-type Reading={state:string;recovery?:Record<string,number>;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
+type Reading={state:string;reader?:string;recovery?:Record<string,number>;fps?:number;signal?:number;tunnel?:boolean;errors?:number;parser?:number;streams?:number;eventAge?:number;note?:string;relay?:{packetMS:number;issue:string;issueSec:number;resumed:boolean}}
 const issues:Record<string,string>={timeout:'Packet timeout',gap:'Packet gap',connect:'Connection timeout',ended:'Feed ended',interruption:'Feed interrupted'}
 const packetAge=(ms:number)=>ms<0?'Waiting':ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
 type Sample=Reading&{at:number}
@@ -50,6 +50,7 @@ export default function PlaybackCheck({address,api,disabled}:{address:string;api
     ['Parser errors',current.parser??'Unknown']
    ].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
    <strong>TumbleTV · last five minutes</strong>
+   {current.reader&&<p>Latest parser error: {current.reader} appeared in the trace. This does not identify the cause.</p>}
    {current.recovery?<dl>
     <div><dt>Reconnects started</dt><dd>{current.recovery.retry_started??0}</dd></div>
     <div><dt>Retries avoided</dt><dd>{current.recovery.retry_avoided??0}</dd></div>

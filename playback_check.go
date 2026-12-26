@@ -27,15 +27,30 @@ ip -o -4 addr show 2>/dev/null | awk '/ inet /{known=1} /: tun.* inet /{up=1} EN
 pid=$(pidof tv.vanilla.live | awk '{print $1}')
 case "$pid" in ''|*[!0-9]*) exit 0;; esac
 now=$(date +%s)
-logcat -d -v epoch --pid="$pid" -t 2500 2>/dev/null | awk -v now="$now" '
+logcat -d -v epoch --pid="$pid" -t 2500 2>/dev/null | awk -v now="$now" '` + counterFilter + `'
+`
+
+const counterFilter = `
 $1+0>1000000000 && $1<=now+1 {seen=1;if($1<now-300)next
  if(/ExoPlayerImplInternal: Playback error/){errors++;last=$1}
- if(/LoadTask:.*ArrayIndexOutOfBoundsException/){parser++;last=$1}
+ if(/LoadTask:.*ArrayIndexOutOfBoundsException/){parser++;last=$1;remaining=12;kind=0;stamp=$1}
+ else if(remaining>0 && $5=="LoadTask:" && $1>=stamp && $1-stamp<=1){
+   remaining--
+   if($6=="at" && $7~/^androidx[.]media3[.]extractor[.]ts[.]/){
+     if($7~/[.]H264Reader[$.]/)kind=1
+     else if($7~/[.]H265Reader[$.]/)kind=2
+     else if($7~/[.](AdtsReader|LatmReader)[$.]/)kind=3
+     else if($7~/[.]Ac3Reader[$.]/)kind=4
+     else if($7~/[.]TsExtractor[$.]/)kind=5
+     if(kind)remaining=0
+   }
+ }
  if($5=="TumbleHealth:" && NF==6 && $6~/^retry_(started|avoided|ready|limit)$/)printf "retry %s %.0f\n",$6,$1*1000
-} END{if(seen)print "events",errors+0,parser+0;if(last)print "age",int(now-last)}'
+} END{if(seen)print "events",errors+0,parser+0;if(last)print "age",int(now-last);if(kind)print "reader",kind}
 `
 
 type playbackReport struct {
+	Reader   string `json:"reader,omitempty"`
 	trial    string
 	Recovery map[string]int `json:"recovery,omitempty"`
 	marks    []retryMark
@@ -89,6 +104,7 @@ func parseFrames(raw string) frameSample {
 	return f
 }
 func playbackResult(a, b frameSample, raw string) playbackReport {
+	var reader int
 	r := playbackReport{State: "Frame data unavailable"}
 	switch {
 	case a.pid <= 0 && b.pid <= 0:
@@ -122,6 +138,10 @@ func playbackResult(a, b frameSample, raw string) playbackReport {
 			continue
 		}
 		switch v[0] {
+		case "reader":
+			if len(v) == 2 {
+				reader = x
+			}
 		case "age":
 			if a.pid == b.pid && b.pid > 0 && x >= 0 && x <= 300 {
 				r.EventAge = &x
@@ -144,6 +164,10 @@ func playbackResult(a, b frameSample, raw string) playbackReport {
 				}
 			}
 		}
+	}
+	names := [...]string{"", "H.264 video", "HEVC video", "AAC audio", "AC-3 audio", "MPEG transport"}
+	if r.Parser != nil && *r.Parser > 0 && reader > 0 && reader < len(names) {
+		r.Reader = names[reader]
 	}
 	return r
 }
