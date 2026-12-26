@@ -1,6 +1,10 @@
 # Home TV | Ubuntu Server installation and recovery
 
-Home TV 1.0 RC1 • Ubuntu Server 24.04 LTS • x86-64
+Home TV 1.0 RC2 • Ubuntu Server 24.04 LTS • x86-64
+
+Compared with RC1, the controller distinguishes repeated observations from separate playback error windows. The relay can supply a clean transport-stream boundary when a compatible player explicitly requests one during recovery. The bundled RC5 player does not request this feature. The launcher and player pins are unchanged.
+
+**Already running RC1?** Keep your RC1 installer with its backups. RC2 is for a new installation, not an in-place upgrade. Running install against an existing complete suite reuses its images. Restore checks the source versions, so use the installer that produced your archive.
 
 This is the connected release candidate, not a stable player promotion. The server installer builds Gander and ChanMesh from fixed source commits, installs a pinned wg-easy 14 image, caches the signed household TumbleTV RC5 and QLauncher Gander 2 APKs, and preloads Slate Ridge dark. Android apps run on TVs, not on Ubuntu. A blank installation contains no provider, playlist, personal login, signing key, VPN client or enrolled TV.
 
@@ -94,8 +98,8 @@ sudo bash home-tv.sh check
 
 The initial household pair is intentionally fixed, not the newest release found online. The suite does not silently promote RC6 or newer candidates. Do not call a build stable based on a server health check. A replacement-host rehearsal verifies server recovery, not offsite service, recipient handoff or hardware playback.
 
-- [Gander controller source](https://github.com/neilyboy/gander/tree/203709a0318dfc4b41b5c1b9e66efbc4cfee0c08)
-- [ChanMesh relay source](https://github.com/neilyboy/chanmesh/tree/773a94d2a4905dca0423f87811509f31cb381249)
+- [Gander controller source](https://github.com/neilyboy/gander/tree/75a5e267dfbdce6419c4f6431182e51081d37c74)
+- [ChanMesh relay source](https://github.com/neilyboy/chanmesh/tree/46c3d8cb6a4964c2a7efac85a521063b86d62abb)
 - [TumbleTV signed RC5](https://github.com/neilyboy/tumbletv/releases/tag/v0.2.4-rc.5)
 - [QLauncher Gander 2](https://github.com/neilyboy/qlauncher/releases/tag/v0.2.0-gander.2)
 - [Slate wallpaper assets](https://github.com/neilyboy/gander/releases/tag/slate-wallpapers-1)
