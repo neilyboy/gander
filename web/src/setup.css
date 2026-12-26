@@ -79,4 +79,20 @@
 .baseline summary{color:var(--accent);cursor:pointer;font-size:14px}
 .baselinePick{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
 .baselinePick p{font-size:14px;line-height:1.55}
+.verification{margin-top:16px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:14px}
+.checkHead{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center}
+.checkHead b{margin-right:auto}
+.verification progress{display:block;width:100%;height:5px;accent-color:var(--accent);margin:10px 0}
+.verification small{display:block;line-height:1.5;margin-bottom:12px;color:var(--muted);font-size:13px}
+.checkRoom{border-top:1px solid var(--line)}
+.checkRoom summary{padding:12px 0;display:flex;align-items:center;gap:8px;color:inherit;overflow-wrap:anywhere}
+.checkRoom summary:before{content:'›';font-size:19px;color:var(--muted);line-height:1}
+.checkRoom[open] summary:before{transform:rotate(90deg)}
+.checkRoom summary span{margin-left:auto;font-size:13px;color:var(--accent);white-space:nowrap}
+.checkRoom [data-state="Review"]{color:var(--warn)}
+.checkRoom [data-state="Not checked"]{color:var(--muted)}
+.checkRoom dl{margin:0 0 15px 18px}
+.checkRoom dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 15px;line-height:1.75;overflow-wrap:anywhere}
+.checkRoom dt{color:var(--muted)}
+.checkRoom dd{margin:0}
 .baselineRoom{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:12px 0;padding:8px 0;border-bottom:1px solid var(--line)}

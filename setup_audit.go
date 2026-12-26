@@ -245,7 +245,7 @@ func cleanupWithPolicy(a ADB, b BoxRecord, ids, reviewed []string, log logger, m
 func registerAudit(m *http.ServeMux) {
 	m.HandleFunc("POST /api/setup/audit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		var req struct{ Address string }
+		var req struct{ Address, Baseline string }
 		if decodeBody(r, &req) != nil {
 			writeErr(w, errors.New("Choose a household box"))
 			return
@@ -272,15 +272,33 @@ func registerAudit(m *http.ServeMux) {
 			writeErr(w, errors.New("Offline or identity not verified"))
 			return
 		}
-		report, _, err := auditPackages(a, keptPackages(b.DesiredApps))
+		ids := slices.Clone(b.DesiredApps)
+		var g *goldenSpec
+		if req.Baseline != "" {
+			ledgerMu.Lock()
+			p, e := readLedger()
+			ledgerMu.Unlock()
+			if e != nil || p.Golden == nil || p.Golden.Key != req.Baseline {
+				writeErr(w, errors.New("Baseline changed; reload first"))
+				return
+			}
+			g = p.Golden
+			ids = append(ids, g.Tiles...)
+		}
+		report, _, err := auditPackages(a, keptPackages(ids))
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		if adbDeviceSerial(a) != b.Serial {
+		var result any = report
+		if g != nil {
+			result = verifyBaseline(a, b, *g, report)
+		}
+		current, e := householdRecord(req.Address)
+		if e != nil || current.Serial != b.Serial || adbDeviceSerial(a) != b.Serial {
 			writeErr(w, errors.New("Identity changed"))
 			return
 		}
-		writeJSON(w, report)
+		writeJSON(w, result)
 	})
 }

@@ -1,10 +1,19 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ShieldCheck} from 'lucide-react'
 
 type Room={id:string;name?:string;address:string}
 type Baseline={Bundle?:Record<string,string>;Key:string;Reference:string;Digest:string;Version:number;Theme:{scene:string;tone:string;clock:string;shape:string;size:string};Tiles:string[];Names?:Record<string,string>}
 type Props={boxes:Room[];revision?:number;source?:Room;api:(path:string,body?:any)=>Promise<any>;notify:(s:string)=>void}
-const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'YouTube'}
+const labels:Record<string,string>={tumbletv:'Live TV',silo:'Silo',electriceel:'YouTube','gander-launcher':'QLauncher'}
+type Check={Apps:Record<string,string>;Home:string;Layout:string;Extras:string[]}
+type Result={id:string;report?:Check;error?:string}
+function verdict(r:Result){
+ const v=r.report
+ if(!v)return 'Not checked'
+ const apps=Object.values(v.Apps)
+ if(v.Home!=='Configured'||v.Layout!=='Matches'||v.Extras.length||apps.some(x=>!['Exact','Same version · split','Available'].includes(x)))return 'Review'
+ return apps.every(x=>x==='Exact')?'Exact':'Compatible'
+}
 
 export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [base,setBase]=useState<Baseline|null>()
@@ -19,6 +28,30 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
  const [busy,setBusy]=useState(false)
  const [error,fail]=useState('')
  const [sent,queued]=useState(false)
+ const [checks,setChecks]=useState<Result[]>([])
+ const [scanning,scan]=useState(false)
+ const [stamp,setStamp]=useState('')
+ const active=useRef(0)
+ const picker=useRef<HTMLDetailsElement>(null)
+ useEffect(()=>{setChecks([]);setStamp('');scan(false);return ()=>{active.current++}},[base?.Key,revision])
+ async function verify(){
+  if(!base||busy||scanning)return
+  const gen=++active.current
+  scan(true);setChecks([]);setStamp('')
+  for(const b of boxes){
+   const row:Result={id:b.id}
+   try{row.report=await api('/api/setup/audit',{Address:b.address||b.id,Baseline:base.Key})}
+   catch(e){row.error=(e as Error).message}
+   if(active.current!==gen)return
+   setChecks(old=>[...old,row])
+  }
+  setStamp(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));scan(false)
+ }
+ const differences=checks.filter(r=>r.id!==base?.Reference&&verdict(r)==='Review')
+ function selectReview(){
+  resetMode();pick(differences.map(r=>r.id));queued(false)
+  if(picker.current){picker.current.open=true;picker.current.scrollIntoView({block:'nearest'})}
+ }
  useEffect(()=>{api('/api/baseline').then(setBase).catch(e=>fail(e.message))},[])
  useEffect(()=>{setReview(false);pick([]);resetMode()},[base?.Key,revision])
  const rooms=boxes.filter(b=>b.id!==base?.Reference)
@@ -44,9 +77,25 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
    <small>{base.Theme.scene} · {base.Theme.tone} · clock {base.Theme.clock}</small>
    <small>{base.Tiles.map(id=>base.Names?.[id]||labels[id]||id).join(' / ')}</small></div>
    <details><summary>SHA-256</summary><code>{base.Digest}</code></details></div>}
-  {!review&&<div className="buttonrow"><button disabled={!source||busy||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
+  {!review&&<div className="buttonrow">
+  {base&&<button className="primary" disabled={busy||scanning||!boxes.length} onClick={verify}>{scanning?'Checking '+Math.min(checks.length+1,boxes.length)+' of '+boxes.length:'Verify household'}</button>}
+  <button disabled={!source||busy||scanning||base===undefined} onClick={capture}>{busy?'Working…':(base?'Refresh':'Capture')+' from '+(source?name(source.id):'selected box')}</button>
   {!source&&<small>Select a previously configured box to capture its baseline.</small>}</div>}
-  {base&&!review&&rooms.length>0&&<details className="baselinePick"><summary>Choose TVs for rollout</summary>
+  {base&&!review&&(scanning||checks.length>0)&&<div className="verification">
+   <div className="checkHead" aria-live="polite"><b>{scanning?'Checking TVs…':'Checked '+stamp}</b>
+    {['Exact','Compatible','Review','Not checked'].map(s=>{const n=checks.filter(r=>verdict(r)===s).length;return n>0&&<span key={s}>{n} {s.toLowerCase()}</span>})}
+   </div>
+   <progress max={boxes.length||1} value={checks.length} aria-label="TVs checked"/>
+   <small>Read-only check of app files, Home routing, saved layout and eligible factory extras. No wake-up, screen capture, account checks or playback tests.</small>
+   {checks.map(r=>{const v=r.report,status=verdict(r);return <details key={r.id} className="checkRoom">
+    <summary><b>{name(r.id)}{r.id===base.Reference?' · Reference':''}</b><span data-state={status}>{status}</span></summary>
+    {v?<dl>{Object.entries(v.Apps).map(([id,val])=><div key={id}><dt>{base.Names?.[id]||labels[id]||id}</dt><dd>{val}</dd></div>)}
+     <div><dt>Home route</dt><dd>{v.Home}</dd></div><div><dt>Saved layout</dt><dd>{v.Layout}</dd></div>
+     <div><dt>Factory extras</dt><dd>{v.Extras.join(', ')||'None to disable'}</dd></div></dl>:<p>{r.error||'Unable to verify'}</p>}
+    </details>})}
+   {!scanning&&differences.length>0&&<button disabled={busy} onClick={selectReview}>Select TVs needing review ({differences.length})</button>}
+  </div>}
+  {base&&!review&&rooms.length>0&&<details ref={picker} className="baselinePick"><summary>Choose TVs for rollout</summary>
     <p>First selected TV goes first. The rest wait for approval in Fleet plans.</p>
     {base.Bundle?<><label className="check"><input type="checkbox" checked={match} onChange={e=>{resetMode();setMatch(e.target.checked)}}/>Match apps and home</label>
     {match&&<><p>Install pinned QLauncher and supported apps, wake the TV and replace its launcher layout. Previous layout settings will be overwritten. No account or tunnel changes.</p>
@@ -58,7 +107,7 @@ export default function BaselineCard({boxes,revision,source,api,notify}:Props){
      <label className="check"><input type="checkbox" disabled={busy} checked={picked.includes(b.id)} onChange={e=>{pick(e.target.checked?[...picked,b.id]:picked.filter(x=>x!==b.id));setRows(rows.filter(x=>x!==b.id))}}/>{name(b.id)}{picked[0]===b.id?' · First TV':''}</label>
      {!match&&picked.includes(b.id)&&<label className="check"><input type="checkbox" disabled={busy} checked={rows.includes(b.id)} onChange={e=>setRows(e.target.checked?[...rows,b.id]:rows.filter(x=>x!==b.id))}/> Also replace home row</label>}
     </div>)}
-    <button className="primary" disabled={!picked.length||busy} onClick={()=>{setReview(true);queued(false)}}>Review rollout ({picked.length})</button>
+    <button className="primary" disabled={!picked.length||busy||scanning} onClick={()=>{setReview(true);queued(false)}}>Review rollout ({picked.length})</button>
   </details>}
   {base&&review&&<div className="baselinePick"><h3>Review deployment</h3>
    {match&&legacy&&<p>Disable the old Vanilla launcher if its Home button service conflicts. TumbleTV is a separate app.</p>}
