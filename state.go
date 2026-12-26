@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -357,6 +358,10 @@ func boxRecordMatchesTarget(box BoxRecord, target string) bool {
 // that happens to share a forwarded host. Exact duplicate records are merged
 // only when their serials prove they are the same device.
 func retargetBoxRecord(original, actual string) error {
+	return retargetVerifiedBox(original, actual, "")
+}
+
+func retargetVerifiedBox(original, actual, serial string) error {
 	if original == actual || original == "" || actual == "" {
 		return nil
 	}
@@ -375,6 +380,9 @@ func retargetBoxRecord(original, actual string) error {
 		}
 	}
 	if source == -1 {
+		if serial != "" {
+			return errors.New("saved TV no longer available")
+		}
 		return nil
 	}
 	for i, box := range s.Boxes {
@@ -383,6 +391,9 @@ func retargetBoxRecord(original, actual string) error {
 		}
 	}
 	canonical := s.Boxes[source]
+	if serial != "" && canonical.Serial != serial {
+		return errors.New("saved identity changed")
+	}
 	for i, box := range s.Boxes {
 		if !matched[i] {
 			continue

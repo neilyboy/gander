@@ -7,9 +7,38 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sampleProfile = "[Interface]\nPrivateKey = aaaa\nAddress = 10.8.0.9/24\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = bbbb\nPresharedKey = cccc\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 0\nEndpoint = vpn.example.test:51820\n"
+
+func TestRestoredPeerRequiresNewHandshake(t *testing.T) {
+	start := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	p := wgPeer{ID: "example", Enabled: true, LatestHandshakeAt: start.Add(-time.Hour).Format(time.RFC3339)}
+	next := p
+	check := func(want bool) {
+		t.Helper()
+		if freshTunnelHandshake(p, next, start, start.Add(time.Minute)) != want {
+			t.Fatal("unexpected handshake decision")
+		}
+	}
+	check(false)
+	next.LatestHandshakeAt = start.Add(-time.Minute).Format(time.RFC3339)
+	check(false)
+	next.LatestHandshakeAt = start.Add(time.Hour).Format(time.RFC3339)
+	check(false)
+	next.LatestHandshakeAt = start.Add(time.Second).Format(time.RFC3339)
+	check(true)
+	p.LatestHandshakeAt = next.LatestHandshakeAt
+	check(false)
+	p.LatestHandshakeAt = ""
+	check(true)
+	next.Enabled = false
+	check(false)
+	next.Enabled = true
+	next.ID = "other"
+	check(false)
+}
 
 func TestSplitTunnelKeepsOnlyHomeRoutes(t *testing.T) {
 	routes, err := homeRoutes("192.168.50.10", "192.168.50.10, 10.20.0.0/24")

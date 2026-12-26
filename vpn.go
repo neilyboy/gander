@@ -40,6 +40,22 @@ type wgPeer struct {
 	LatestHandshakeAt string `json:"latestHandshakeAt"`
 }
 
+// A reused peer can retain a handshake from before a factory reset.
+func freshTunnelHandshake(previous, current wgPeer, started, now time.Time) bool {
+	if previous.ID == "" || previous.ID != current.ID || !current.Enabled {
+		return false
+	}
+	stamp, e := time.Parse(time.RFC3339Nano, current.LatestHandshakeAt)
+	if e != nil || stamp.Before(started.Truncate(time.Second)) || stamp.After(now.Add(5*time.Second)) {
+		return false
+	}
+	if previous.LatestHandshakeAt == "" {
+		return true
+	}
+	old, e := time.Parse(time.RFC3339Nano, previous.LatestHandshakeAt)
+	return e == nil && stamp.After(old)
+}
+
 func newWGEasy(v VPNSettings) (*wgEasy, error) {
 	base := strings.TrimRight(strings.TrimSpace(v.URL), "/")
 	u, err := url.Parse(base)

@@ -224,7 +224,9 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   const [scanning, setScanning] = useState(false);
   const [pairAddr, setPairAddr] = useState('');
   const [pairCode, setPairCode] = useState('');
+  const [pairingNow,setPairingNow]=useState(false)
   const [connectAddr, setConnectAddr] = useState('');
+  const [restore,setRestore]=useState('')
   const [launchPkg, setLaunchPkg] = useState('');
   const [textValue, setTextValue] = useState('');
   const groups = useMemo(() => {
@@ -250,10 +252,11 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
     } catch (e) { notify((e as Error).message); } finally { setScanning(false); }
   }
   async function pair() {
+    setPairingNow(true)
     try {
       await api('/api/boxes/pair', { pair: pairAddr, code: pairCode });
       notify('Paired. Now connect using the wireless debugging address.');
-    } catch (e) { notify((e as Error).message); }
+    } catch (e) { notify((e as Error).message); } finally {setPairCode('');setPairingNow(false)}
   }
   async function updateBox(box: BoxRecord, patch: Partial<BoxRecord>) {
     const { chanmeshUser: _chanmeshUser, ...editable } = box;
@@ -307,18 +310,23 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
       </div>
 
       <div className="card">
-        <h2>Add a box</h2>
+        <h2>Add or reconnect a box</h2>
+        <label>Connection type<select value={restore} onChange={e=>{setRestore(e.target.value);setConnectAddr('');setPairCode('');setPairAddr('')}}>
+         <option value="">Add a box</option>
+         {state.boxes.map(b=><option key={b.id} value={b.id}>Reconnect {b.name||b.id}</option>)}
+        </select></label>
+        {restore&&<p>For a reset TV or changed address. Gander must match its saved serial. Pairing does not deploy apps or restore sign-ins.</p>}
         <div className="steps">
           <div><b>1</b><span>Enable developer options, wireless debugging, and USB debugging (no USB cable needed) on the TV.</span></div>
           <div><b>2</b><span>Open “Pair device with pairing code”, then pair here.</span></div>
           <div><b>3</b><span>Connect using the IP or IP:port shown on the main wireless debugging screen.</span></div>
         </div>
         <label>Pairing popup IP:port<input value={pairAddr} onChange={e => setPairAddr(e.target.value)} placeholder="192.168.1.50:37123" /></label>
-        <label>Pairing code<input value={pairCode} onChange={e => setPairCode(e.target.value)} placeholder="123456" /></label>
-        <button onClick={pair}>Pair</button>
+        <label>Pairing code<input disabled={pairingNow} type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={pairCode} onChange={e => setPairCode(e.target.value)} placeholder="Six digits from the TV" /></label>
+        <button disabled={pairingNow||!pairAddr.trim()||!/^\d{6}$/.test(pairCode)} onClick={pair}>{pairingNow?'Pairing…':'Pair'}</button>
         <hr />
         <label>Connect address<input value={connectAddr} onChange={e => setConnectAddr(e.target.value)} placeholder="192.168.1.50 or 192.168.1.50:45555" /></label>
-        <button className="primary" onClick={() => runOp('/api/boxes/connect', { address: connectAddr })}>Connect + remember</button>
+        <button className="primary" disabled={pairingNow||!connectAddr.trim()} onClick={() => restore?runOp('/api/boxes/reconnect',{box:restore,address:connectAddr.trim()}):runOp('/api/boxes/connect', { address: connectAddr })}>{restore?'Verify and reconnect':'Connect + remember'}</button>
         <div className="cardhead slim"><h3>mDNS discovery</h3><button className="ghost" onClick={discover} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan'}</button></div>
         <div className="discovery">{discovered.map(d => <button key={d.address} onClick={() => setConnectAddr(d.address)}>{d.name}<small>{d.address}</small></button>)}</div>
       </div>

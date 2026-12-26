@@ -73,6 +73,12 @@ func rememberInspectedBox(info BoxInfo) error {
 		Android: info.Android, SDK: info.SDK, Serial: info.Serial, ABI: info.ABI, Family: info.Family,
 		UpdatedAt: time.Now().UnixMilli(), LastSeen: time.Now().UnixMilli(),
 	}
+	for _, existing := range loadState().Boxes {
+		if existing.Serial != "" && existing.Serial == info.Serial && existing.Name != "" {
+			rec.Name = existing.Name
+			break
+		}
+	}
 	return upsertBox(rec)
 }
 
@@ -103,6 +109,14 @@ func (b BoxInfo) NameOrFallback() string {
 }
 
 func registerAPI(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/boxes/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Box, Address string }
+		if decodeBody(r, &q) != nil || q.Box == "" || q.Address == "" {
+			writeErr(w, errors.New("choose a saved TV and its current connect address"))
+			return
+		}
+		opJSON(w, startOperation("reconnect-box", func(log logger) error { return reconnectSaved(q.Box, q.Address, log) }))
+	})
 	registerStudio(mux)
 	registerFamily(mux)
 	registerSetup(mux)
@@ -148,6 +162,7 @@ func registerAPI(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /api/boxes/pair", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		var body struct {
 			Pair string `json:"pair"`
 			Code string `json:"code"`
@@ -156,12 +171,21 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		out, err := pair(body.Pair, body.Code)
-		if err != nil {
-			writeErr(w, err)
+		addr, err := familyAddress(body.Pair, nil)
+		if err != nil || !strings.Contains(body.Pair, ":") || len(body.Code) != 6 || strings.Trim(body.Code, "0123456789") != "" {
+			writeErr(w, errors.New("use the private pairing IP, port and six digits shown on the TV"))
 			return
 		}
-		writeJSON(w, map[string]string{"result": out})
+		if !bench.TryLock() {
+			writeErr(w, errAuditBusy)
+			return
+		}
+		defer bench.Unlock()
+		if _, err := pair(addr, body.Code); err != nil {
+			writeErr(w, errors.New("pairing failed; reopen the TV pairing screen and try again"))
+			return
+		}
+		writeJSON(w, map[string]string{"result": "Paired"})
 	})
 
 	mux.HandleFunc("POST /api/boxes/connect", func(w http.ResponseWriter, r *http.Request) {

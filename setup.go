@@ -699,6 +699,9 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 			return err
 		}
 	}
+	if !peer.Enabled {
+		return errors.New("enable this TV's existing peer in the VPN manager before setup")
+	}
 	conf, err := wg.config(peer.ID)
 	if err != nil {
 		return err
@@ -721,6 +724,10 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 		log("  everything on this box uses the tunnel")
 	}
 	lockdown := v.Lockdown
+	if adbDeviceSerial(a) != info.Serial {
+		return errors.New("TV changed before VPN setup")
+	}
+	started := time.Now()
 	if err := installTunnel(a, conf, false, log); err != nil {
 		return err
 	}
@@ -731,7 +738,7 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 		if probe != "" {
 			_, _ = a.sh("ping", "-c", "1", "-W", "2", probe)
 		}
-		if p, ok, err := wg.peer(peer.ID); err == nil && ok && p.LatestHandshakeAt != "" {
+		if p, ok, err := wg.peer(peer.ID); err == nil && ok && freshTunnelHandshake(peer, p, started, time.Now()) && adbDeviceSerial(a) == info.Serial && tunnelUp(a) {
 			connected = true
 		}
 	}
@@ -743,7 +750,15 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 	}
 	log("  + the home server sees this box through the tunnel")
 	if lockdown {
-		_, _ = a.sh("settings", "put", "secure", "always_on_vpn_lockdown", "1")
+		if adbDeviceSerial(a) != info.Serial {
+			return errors.New("TV changed before VPN lockdown")
+		}
+		if _, err := a.sh("settings", "put", "secure", "always_on_vpn_lockdown", "1"); err != nil {
+			return warningErr("could not enable VPN lockdown")
+		}
+		if got, err := a.sh("settings", "get", "secure", "always_on_vpn_lockdown"); err != nil || got != "1" {
+			return warningErr("check VPN lockdown on the TV")
+		}
 		log("  + traffic outside the tunnel is blocked")
 	}
 	return nil

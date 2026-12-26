@@ -59,6 +59,33 @@ esac
 	}
 }
 
+func TestResetReconnect(t *testing.T) {
+	s := defaultState()
+	old := "10.0.0.4:5555"
+	next := "10.0.0.1:5555"
+	s.Boxes = []BoxRecord{{ID: old, Address: old, Serial: "demo-a", Name: "Example", Group: "test"}}
+	withTestState(t, s)
+	benchAndroid(t)
+	if err := editLedger(func(p *planState) error { p.Golden = &goldenSpec{Reference: old, Key: "example"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	log := func(string, ...any) {}
+	if reconnectSaved(old, "10.0.0.2", log) == nil || reconnectSaved(old, "example.test", log) == nil {
+		t.Fatal("incorrect identity or non-LAN accepted")
+	}
+	if err := reconnectSaved(old, next, log); err != nil {
+		t.Fatal(err)
+	}
+	if err := rememberInspectedBox(BoxInfo{Target: next, Serial: "demo-a", Name: "Android TV"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readLedger()
+	saved, ok := boxByID(next)
+	if err != nil || p.Golden.Reference != next || !ok || saved.Name != "Example" || saved.Group != "test" || len(loadState().Boxes) != 1 {
+		t.Fatal("reset lost household metadata")
+	}
+}
+
 func TestInterruptedVerification(t *testing.T) {
 	s := defaultState()
 	s.Boxes = []BoxRecord{{ID: "demo", Address: "10.0.0.1:5555", Serial: "demo-a"}}
