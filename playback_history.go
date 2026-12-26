@@ -13,6 +13,7 @@ import (
 
 // Private controller state only. Keys follow verified serials across address changes.
 type playbackHour struct {
+	Reconnects, Avoided, Ready, Limits                       int
 	At                                                       int64
 	Moving, Still, Unknown, RelayGaps, ErrorSamples, Resumed int
 }
@@ -114,6 +115,16 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 			h.LastRetry = map[string]int64{}
 		}
 		h.LastRetry[m.kind] = m.ms
+		switch m.kind {
+		case "retry_started":
+			bucket.Reconnects++
+		case "retry_avoided":
+			bucket.Avoided++
+		case "retry_ready":
+			bucket.Ready++
+		case "retry_limit":
+			bucket.Limits++
+		}
 		event(retryLabels[m.kind])
 	}
 	moving := r.State == "Video advancing"
@@ -234,6 +245,7 @@ func playbackHistoryAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 type playbackSummary struct {
+	Reconnects, Avoided, Limits int
 	Enabled                     bool
 	Last                        int64
 	Status                      string
@@ -250,6 +262,9 @@ func (h *playbackHistory) summary(now int64) playbackSummary {
 			s.Still += v.Still
 			s.Errors += v.ErrorSamples
 			s.Gaps += v.RelayGaps
+			s.Reconnects += v.Reconnects
+			s.Avoided += v.Avoided
+			s.Limits += v.Limits
 		}
 	}
 	return s

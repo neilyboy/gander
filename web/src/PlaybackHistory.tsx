@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 
-type Hour={At:number;Moving:number;Still:number;Unknown:number;RelayGaps:number;ErrorSamples:number;Resumed:number}
-type Summary={Enabled:boolean;Last:number;Status:string;Pending:boolean;Moving:number;Still:number;Errors:number;Gaps:number}
+type Retries={Reconnects:number;Avoided:number;Limits:number}
+type Hour=Retries&{Ready:number;At:number;Moving:number;Still:number;Unknown:number;RelayGaps:number;ErrorSamples:number;Resumed:number}
+type Summary=Retries&{Enabled:boolean;Last:number;Status:string;Pending:boolean;Moving:number;Still:number;Errors:number;Gaps:number}
 type Room={name?:string;id:string;address:string}
 export function HouseholdPlayback({boxes,api}:{boxes:Room[];api:(path:string,body?:any)=>Promise<any>}){
  const [open,setOpen]=useState(false)
@@ -34,6 +35,7 @@ export function HouseholdPlayback({boxes,api}:{boxes:Room[];api:(path:string,bod
      <span className={status==='Video advancing'?'advancing':''}>{status}</span>
      <small>{h.Last?stamp(h.Last):'No samples yet'}</small>
      <small>{h.Moving+h.Still?h.Moving+' / '+(h.Moving+h.Still)+' moving':'No measured video'} · {h.Gaps} gap / {h.Errors} error samples</small>
+     {!!(h.Reconnects+h.Avoided+h.Limits)&&<small>{h.Reconnects} reconnects · {h.Avoided} avoided · {h.Limits} limits reached</small>}
     </button>
    })}</div>}
    {selected&&rows[selected.id]&&!failed&&<div className="storageReview"><strong>{selected.name||'Household TV'}</strong><PlaybackHistory key={selected.id} address={selected.address||selected.id} api={api}/></div>}
@@ -68,7 +70,7 @@ export default function PlaybackHistory({address,api}:{address:string;api:(path:
  const start=end-(24*days-1)*3600
  const hours=(data?.Hours||[]).filter(h=>h.At>=start&&h.At<=end)
  const events=(data?.Events||[]).filter(e=>e.At>=start).reverse()
- const sum=(k:keyof Hour)=>hours.reduce((n,h)=>n+h[k],0)
+ const sum=(k:keyof Hour)=>hours.reduce((n,h)=>n+(h[k]??0),0)
  const count=sum('Moving')+sum('Still')
  return <div className="historyPanel">
   <h3>Local playback history</h3>
@@ -84,6 +86,13 @@ export default function PlaybackHistory({address,api}:{address:string;api:(path:
    <div className="buttonrow">{[1,7].map(d=><button key={d} type="button" aria-pressed={d===days} onClick={()=>setDays(d)}>{d===1?'24 hours':'7 days'}</button>)}</div>
    <dl>{[['Frames advancing',count?sum('Moving')+' / '+count:'No samples'],['Video resumed',sum('Resumed')],['Relay gap samples',sum('RelayGaps')],['Error samples',sum('ErrorSamples')],['Unmeasured',sum('Unknown')]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
    <small>Hourly totals, not uptime. Pauses can look like stalls. Login gaps may belong to another room. Error windows can overlap.</small>
+   <strong>TumbleTV recovery</strong>
+   {sum('Reconnects')+sum('Avoided')+sum('Ready')+sum('Limits')>0?<dl>
+    <div><dt>Reconnects started</dt><dd>{sum('Reconnects')}</dd></div>
+    <div><dt>Retries avoided</dt><dd>{sum('Avoided')}</dd></div>
+    <div><dt>Ready after retry</dt><dd>{sum('Ready')}</dd></div>
+    <div><dt>Retry limit reached</dt><dd>{sum('Limits')}</dd></div>
+   </dl>:<small>No recovery events observed. Older players do not report them.</small>}
    {!!hours.length&&<details><summary>Hourly breakdown</summary>{[...hours].reverse().map(h=><small key={h.At}>{stamp(h.At)} · {h.Moving} moving · {h.Still} still · {h.Unknown} unknown · {h.RelayGaps} gaps</small>)}</details>}
    {events.length?<details><summary>Recent events ({events.length})</summary>{events.map((e,i)=><small key={i}>{stamp(e.At)} · {e.Label}</small>)}</details>:<small>No events recorded in this period.</small>}
   </div>}

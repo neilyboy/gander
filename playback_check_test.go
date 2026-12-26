@@ -16,7 +16,7 @@ func TestRecoveryHistoryOverlappingSamples(t *testing.T) {
 	h := playbackHistory{}
 	h.record(1800000005, r)
 	h.record(1800000065, r)
-	if len(h.Events) != 3 {
+	if len(h.Events) != 3 || h.summary(1800000065).Reconnects != 2 || h.Hours[0].Ready != 1 {
 		t.Fatal(h.Events)
 	}
 	b, _ := json.Marshal(r)
