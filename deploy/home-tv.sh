@@ -155,9 +155,8 @@ for app in gander chanmesh; do
  [[ $(git -C "$app" rev-parse HEAD) == "$rev" ]] || die 'source revision mismatch'
  docker build -q -t "home-tv-$app:$rev" "$app"
 done
-docker pull -q ghcr.io/wg-easy/wg-easy:14
-wgimage=$(docker image inspect ghcr.io/wg-easy/wg-easy:14 --format '{{index .RepoDigests 0}}')
-[[ $wgimage == ghcr.io/wg-easy/wg-easy@sha256:* ]] || die 'missing image digest'
+wgimage=ghcr.io/wg-easy/wg-easy@sha256:5f26407fd2ede54df76d63304ef184576a6c1bb73f934a58a11abdd852fab549
+docker pull -q "$wgimage"
 echo "VPN image: $wgimage"
 echo '3/5 Verifying public player, launcher and Slate wallpaper'
 install -d -m755 suite
@@ -202,6 +201,9 @@ for svc in services.values():
  svc.update(restart='unless-stopped',logging={'driver':'local','options':{'max-size':'10m','max-file':'3'}})
 pathlib.Path('compose.json').write_text(json.dumps({'services':services},indent=2)+'\n')
 PY
+chmod 700 "$work"
+chmod 600 access.json compose.json lan endpoint
+[[ $(stat -c '%a:%u' access.json) == 600:0 && $(stat -c '%a:%u' compose.json) == 600:0 ]] || die 'private file permissions not enforced'
 install -d -m700 -o 10001 -g 10001 controller/themes controller/themes/slate
 install -m600 -o 10001 -g 10001 suite/ridge-dark.mp4 controller/themes/slate/
 docker compose -p home-tv -f compose.json config -q
