@@ -91,6 +91,13 @@
 .auditItem{display:grid;gap:5px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 .auditItem summary{cursor:pointer;color:var(--muted);font-size:13px}
 .auditItem small{display:block}
+.playbackCheck h3{display:flex;align-items:center;gap:7px}
+.playbackCheck .buttonrow{display:flex;flex-wrap:wrap;gap:8px}
+.playbackCheck .storageReview{margin-top:12px;font-size:14px}
+.playbackCheck dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:12px}
+.playbackCheck dt,.playbackCheck small{color:var(--muted);font-size:12px;display:block;line-height:1.5}
+.playbackCheck dd{margin:2px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+.playbackCheck details{margin-top:8px}
 .storageReview{padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-block:5px}
 .storageReview summary{padding:8px 0 2px;color:inherit;font-weight:600}
 .storageReview .check{margin:9px 0;align-items:flex-start}

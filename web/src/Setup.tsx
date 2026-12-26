@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react'
 import {Rocket,ShieldCheck,Tv,Film,Search,ArrowLeft,ArrowRight,X} from 'lucide-react'
 import './setup.css'
 import BaselineCard from './Baseline'
+import PlaybackCheck from './PlaybackCheck'
 
 type Theme={scene:string;tone:string;shape:string;size:string;names:boolean;clock:string}
 const sceneAccent:Record<string,string>={ridge:'#B5D6F2',shore:'#88DED8',valley:'#BEDDA2',sienna:'#FFBC91',orbit:'#CABBFF',boreal:'#91E5BC'}
@@ -317,6 +318,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <small>Approve debugging on the TV. Load a profile, then inspect. Only Deploy adds this TV to your household.</small>
      </div>}
      {saved?.updatedAt&&<p className="muted">Last saved {new Date(saved.updatedAt).toLocaleString()}.</p>}
+     {reference&&<PlaybackCheck key={target} address={target} api={api} disabled={busy||scanning||checkingPins}/>}
      {saved?.theme&&<div className="fleetAudit">
       <h3>{saved.review&&!saved.review.homeChecked?'Finish Home verification':'Check saved Home'}</h3>
       <p>Leave QLauncher visible. Compare the saved row, clock, Home route and stock fallback without applying draft changes or restarting.</p>
