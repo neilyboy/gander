@@ -42,8 +42,6 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [preview,setPreview]=useState(false)
  const [silo,setSilo]=useState(false)
  const [siloUrl,setSiloUrl]=useState('')
- const [siloUser,setSiloUser]=useState('')
- const [siloPass,setSiloPass]=useState('')
  const [reboot,setReboot]=useState(true)
  const [busy,setBusy]=useState(false)
  const target=address==='other'?other.trim():address
@@ -54,9 +52,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
-  setSiloPass('');setFocus(0);setLook(true);setReboot(true)
+  setFocus(0);setLook(true);setReboot(true)
   setLive(true);setUser('');setPreview(false);setRoute('home');setLockdown(false)
-  setSilo(false);setSiloUrl('');setSiloUser('');setVpn(false)
+  setSilo(false);setSiloUrl('');setVpn(false)
   if(opts)setTheme(opts.defaults)
   setTiles([{id:'tumbletv',name:'Live TV'},{id:'electriceel',name:'YouTube'}])
   if(!saved)return
@@ -64,7 +62,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(saved.tiles?.length)setTiles(saved.tiles.map(id=>({id,name:saved.names?.[id]||nameOf(id)})))
   setVpn(!!saved.vpn);if(saved.vpn){setRoute(saved.vpn.route);setLockdown(saved.vpn.lockdown)}
   if(saved.chanmesh){setLive(true);setUser(saved.chanmesh.user||'');setPreview(!!saved.chanmesh.preview)}
-  setSilo(!!saved.siloUrl);setSiloUrl(saved.siloUrl||'');setSiloUser(saved.siloUser||'')
+  setSilo(!!saved.siloUrl);setSiloUrl(saved.siloUrl||'')
  },[target,saved?.updatedAt])
  const catalog=useMemo(()=>state.catalog.filter(a=>a.enabled&&a.packageName&&!['launcher','utility'].includes(a.kind)),[state.catalog])
  function nameOf(id:string){return builtIn[id]||state.catalog.find(a=>a.id===id)?.name||found.find(a=>a.id===id)?.name||id.replace(/^pkg:/,'')}
@@ -75,7 +73,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const rename=(i:number,name:string)=>setTiles(tiles.map((t,n)=>n===i?{...t,name}:t))
  // Silo on the home row follows the Silo switch unless it was placed by hand.
  function toggleSilo(on:boolean){
-  setSilo(on);if(!on)setSiloPass('')
+  setSilo(on)
   setTiles(t=>on&&!t.some(x=>x.id==='silo')&&t.length<12?[...t.slice(0,1),{id:'silo',name:'Silo'},...t.slice(1)]:!on?t.filter(x=>x.id!=='silo'):t)
  }
  async function scan(){
@@ -90,9 +88,8 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
  if(vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
  if(live&&opts&&!opts.chanmeshReady)problems.push('Switch on ChanMesh sign-in under Integrations.')
- const reuse=saved?.siloSaved&&saved.siloUrl===siloUrl.trim()&&saved.siloUser===siloUser.trim()
- const ready=/^https:\/\/.+/i.test(siloUrl.trim())&&!!siloUser.trim()&&!!(siloPass||reuse)
- if(silo&&!ready)problems.push('Enter the HTTPS address, username and password for Silo.')
+ const ready=/^https:\/\/.+/i.test(siloUrl.trim())
+ if(silo&&!ready)problems.push('Enter the HTTPS server address for Silo.')
  const anything=look||vpn||live||silo
  async function deploy(onlySilo=false){
   const names:Record<string,string>={}
@@ -101,9 +98,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
   if(!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
   if(!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
-  if(silo)body.silo={url:siloUrl.trim(),username:siloUser.trim(),password:siloPass}
+  if(silo)body.silo={url:siloUrl.trim()}
   setBusy(true)
-  try{await runOp('/api/setup/deploy',body);setSiloPass('')}finally{setBusy(false)}
+  try{await runOp('/api/setup/deploy',body)}finally{setBusy(false)}
  }
  async function revoke(){
   if(!confirm(`Delete the tunnel "${saved?.peerName}" on the VPN manager and remove it from this box? The box loses its way home until you deploy a new tunnel.`))return
@@ -112,7 +109,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const cls=['tvPreview',theme.tone,theme.size,theme.shape==='circle'?'round':'',theme.names?'':'nonames',theme.clock==='right'?'clockRight':''].join(' ')
  const now=new Date()
  return <div className="overview setup">
-  <header className="ovhead"><div><h1>Box setup</h1><p>Pick the look and the services, then press Deploy. Gander installs what is needed, signs the box in and restarts it.</p></div><span className="pill"><Rocket size={15}/> One pass</span></header>
+  <header className="ovhead"><div><h1>Box setup</h1><p>Pick the look and the services, then press Deploy. Gander installs what is needed, configures the box and opens Silo pairing last.</p></div><span className="pill"><Rocket size={15}/> One pass</span></header>
   <div className="setupGrid">
    <div>
     <section className="card">
@@ -171,12 +168,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
     <section className="card">
      <label className="check head"><input type="checkbox" checked={silo} onChange={e=>toggleSilo(e.target.checked)}/><h2><Film size={17}/> Silo</h2></label>
-     <p className="muted">Installs Silo TV and signs it in. Use your own account or the one for whoever gets the box.</p>
+     <p className="muted">Gander sets the server address. Finish sign-in with your phone using the code on the TV. Gander never types a Silo password.</p>
      {silo&&<>
-      <label>HTTPS server address<input value={siloUrl} onChange={e=>{setSiloUrl(e.target.value);setSiloPass('')}} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
-      <label>Username<input value={siloUser} onChange={e=>{setSiloUser(e.target.value);setSiloPass('')}} autoComplete="off"/></label>
-      <label>Password<input type="password" value={siloPass} onChange={e=>setSiloPass(e.target.value)} autoComplete="new-password" placeholder={reuse?'Blank keeps this account’s saved password':'Required for a new account'}/></label>
-      <p className="muted">For a new box, use Deploy below. To change an existing login, sign out in Silo on the TV first. Gander keeps the previous details until sign-in is confirmed.</p>
+      <label>HTTPS server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
+      <p className="muted">For an account change, sign out in Silo on the TV first. Pairing opens after any requested restart.</p>
       <button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>
      </>}
@@ -187,7 +182,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
       {live&&<li>Live TV: {user.trim()||'shared login'}</li>}
-      {silo&&<li>Silo: {siloUser.trim()||'account'}</li>}
+      {silo&&<li>Silo: finish pairing on your phone</li>}
       {!anything&&<li>Nothing picked yet</li>}
      </ul>
      <label className="check"><input type="checkbox" checked={reboot} onChange={e=>setReboot(e.target.checked)}/> Restart the box when finished</label>

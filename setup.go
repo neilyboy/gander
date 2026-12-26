@@ -16,8 +16,8 @@ import (
 )
 
 // A box setup is everything picked on the Box setup screen. Deploy applies
-// it in one run: apps, tunnel, live TV sign-in, Silo sign-in, home screen,
-// restart. Each part is optional and a nil part leaves the box as it is.
+// it in one run: apps, tunnel, live TV sign-in, home screen,
+// restart, Silo phone pairing. Each part is optional and a nil part leaves the box as it is.
 type setupRequest struct {
 	Address  string            `json:"address"`
 	Theme    *slateTheme       `json:"theme,omitempty"`
@@ -42,7 +42,7 @@ type setupLiveTV struct {
 type setupSilo struct {
 	URL      string `json:"url"`
 	Username string `json:"username"`
-	Password string `json:"password,omitempty"` // blank reuses the saved one
+	Password string `json:"password,omitempty"` // legacy request: reject rather than type
 }
 
 // savedSetup is what Gander remembers per box, keyed by a hash of its serial.
@@ -137,8 +137,7 @@ func (r setupRequest) check() error {
 		return errors.New("use lowercase letters, digits and dashes for the live TV login")
 	}
 	if r.Silo != nil {
-		probe := siloLogin{URL: r.Silo.URL, Username: r.Silo.Username, Password: "x"}
-		if err := probe.valid(); err != nil {
+		if err := r.Silo.valid(); err != nil {
 			return err
 		}
 	}
@@ -338,11 +337,6 @@ func runSetup(r setupRequest, log logger) error {
 	if r.VPN != nil {
 		need("wireguard", "tv-file-picker")
 	}
-	if r.Silo != nil {
-		if _, err := resolveSilo(info.Serial, *r.Silo); err != nil {
-			return err
-		}
-	}
 	for _, id := range r.Tiles {
 		if id == "silo" && r.Silo != nil {
 			continue
@@ -373,26 +367,6 @@ func runSetup(r setupRequest, log logger) error {
 			fail("live TV", err)
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
-		}
-	}
-
-	if r.Silo != nil {
-		log("==> Silo")
-		err := applySilo(info.Serial, *r.Silo, func(login siloLogin) error {
-			app, ok := catalogAppByID("silo")
-			if !ok || !app.Enabled || app.PackageName != siloPackage || app.Repo != "Silo-Server/silo-android" || app.DirectURL != "" {
-				return errors.New("check the official Silo TV catalog entry")
-			}
-			if err := installBuild(a, app, log); err != nil {
-				return err
-			}
-			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
-				return errors.New("box identity changed before Silo sign-in")
-			}
-			return signInSilo(a, login, log)
-		})
-		if err != nil {
-			fail("Silo", err)
 		}
 	}
 
@@ -432,6 +406,29 @@ func runSetup(r setupRequest, log logger) error {
 			}
 		}
 	}
+	if r.Silo != nil {
+		log("==> Silo")
+		err := func() error {
+			app, ok := catalogAppByID("silo")
+			if !ok || !app.Enabled || app.PackageName != siloPackage || app.Repo != "Silo-Server/silo-android" || app.DirectURL != "" {
+				return errors.New("check the official Silo TV catalog entry")
+			}
+			if err := installBuild(a, app, log); err != nil {
+				return err
+			}
+			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
+				return errors.New("box identity changed before Silo sign-in")
+			}
+			if err := prepareSilo(a, *r.Silo, log); err != nil {
+				return err
+			}
+			return updateSetup(info.Serial, func(rec *savedSetup) { rec.SiloURL = r.Silo.URL })
+		}()
+		if err != nil {
+			fail("Silo", err)
+		}
+	}
+
 	if len(problems) > 0 {
 		return warningErr("setup finished with problems: " + strings.Join(problems, "; "))
 	}

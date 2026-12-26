@@ -115,7 +115,7 @@ func TestSetupRequestChecks(t *testing.T) {
 	dataDir = t.TempDir()
 	theme := defaultSlate()
 	ok := setupRequest{Address: "192.168.50.20", Theme: &theme, Tiles: []string{"tumbletv", "silo"}, VPN: &setupVPN{Route: "home"},
-		ChanMesh: &setupLiveTV{User: "travel"}, Silo: &setupSilo{URL: "https://media.example.test", Username: "guest"}}
+		ChanMesh: &setupLiveTV{User: "travel"}, Silo: &setupSilo{URL: "https://media.example.test"}}
 	if err := ok.check(); err != nil {
 		t.Fatal(err)
 	}
