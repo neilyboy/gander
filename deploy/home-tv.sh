@@ -183,12 +183,21 @@ pathlib.Path('access.json').write_text(json.dumps(p,indent=2)+'\n')
 gimage='home-tv-gander:'+g
 subprocess.run(['docker','run','--rm','-i','--network','none','-v',str(pathlib.Path.cwd()/'controller')+':/data',gimage,'-init-suite'],input=json.dumps(p).encode(),check=True)
 hashed=bcrypt.hashpw(p['VPN'].encode(),bcrypt.gensalt(rounds=12,prefix=b'2a')).decode().replace('$','$$')
+rules=[('-t nat ','POSTROUTING -s 10.87.43.0/24 -o eth0 -j MASQUERADE'),
+       ('','INPUT -i wg0 -j DROP'),
+       ('','FORWARD -i wg0 -d '+lan+'/32 -p tcp --dport 9393 -j ACCEPT')]
+# Only the TV service may be reached on the private LAN. Public IPv4
+# destinations remain routable for a deliberately selected full tunnel.
+for network in ['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','100.64.0.0/10']:
+ rules.append(('', 'FORWARD -i wg0 -d '+network+' -j DROP'))
+rules.extend([('','FORWARD -i wg0 -j ACCEPT'),('','FORWARD -o wg0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT')])
+def hooks(up):
+ return '; '.join('iptables '+table+('-A ' if up else '-D ')+rule for table,rule in (rules if up else reversed(rules)))+';'
 services={
  'gander':dict(image=gimage,network_mode='host',command=['-listen',lan,'-port','8780'],volumes=['./controller:/data','./suite:/suite:ro'],environment=dict(GANDER_SUITE='1',GANDER_ADB_SERVER_PORT='15037')),
  'chanmesh':dict(image='home-tv-chanmesh:'+c,ports=[lan+':9393:8080'],volumes=['./relay:/data'],environment=dict(CHANMESH_ADMIN_PASSWORD=p['Mesh'],GOMEMLIMIT='1536MiB')),
  'wg-easy':dict(image=w,ports=['127.0.0.1:51821:51821/tcp',lan+':51820:51820/udp'],volumes=['./wireguard:/etc/wireguard'],cap_add=['NET_ADMIN'],sysctls={'net.ipv4.ip_forward':'1','net.ipv4.conf.all.src_valid_mark':'1'},environment=dict(WG_HOST=endpoint,WG_DEFAULT_ADDRESS='10.87.43.x',WG_PERSISTENT_KEEPALIVE='25',PASSWORD_HASH=hashed,
- WG_POST_UP='iptables -t nat -A POSTROUTING -s 10.87.43.0/24 -o eth0 -j MASQUERADE; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -d '+lan+'/32 -p tcp ! --dport 9393 -j DROP; iptables -I FORWARD -i wg0 -d '+lan+'/32 ! -p tcp -j DROP; iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT;',
- WG_POST_DOWN='iptables -t nat -D POSTROUTING -s 10.87.43.0/24 -o eth0 -j MASQUERADE; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -d '+lan+'/32 -p tcp ! --dport 9393 -j DROP; iptables -D FORWARD -i wg0 -d '+lan+'/32 ! -p tcp -j DROP; iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT;'))}
+ WG_POST_UP=hooks(True),WG_POST_DOWN=hooks(False)))}
 for svc in services.values():
  svc.update(restart='unless-stopped',logging={'driver':'local','options':{'max-size':'10m','max-file':'3'}})
 pathlib.Path('compose.json').write_text(json.dumps({'services':services},indent=2)+'\n')

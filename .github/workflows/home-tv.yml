@@ -14,12 +14,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Exercise first-time Docker installation on the disposable runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          test "$RUNNER_OS" = Linux
+          test -z "$(docker ps -aq)"
+          sudo systemctl stop docker.socket docker.service containerd.service
+          packages=$(dpkg-query -W -f='${binary:Package} ${db:Status-Status}\n' | awk '$2=="installed" && $1~/^(docker-ce|docker-ce-cli|docker-compose-plugin|docker-buildx-plugin|containerd.io|docker.io|docker-compose-v2)$/ {print $1}')
+          if [ -n "$packages" ]; then sudo apt-get remove -y $packages; fi
+          ! command -v docker
       - name: Install on an isolated Ubuntu runner
         run: sudo bash deploy/home-tv.sh install
       - name: Exercise real account reuse and disposable VPN peer
         run: |
           go test -c -o "$RUNNER_TEMP/rehearse" .
-          sudo env GITHUB_ACTIONS=true HOME_TV_EMPTY_RUNNER=yes "$RUNNER_TEMP/rehearse" -test.run '^TestIsolatedSuite$' -test.v
+          sudo env GITHUB_ACTIONS=true HOME_TV_EMPTY_RUNNER=yes HOME_TV_LOCAL_TUNNEL=yes "$RUNNER_TEMP/rehearse" -test.run '^TestIsolatedSuite$' -test.v
       - name: Verify launcher export and player theme contract
         run: |
           sudo docker compose -p home-tv -f /opt/home-tv/compose.json exec -T gander python3 /usr/local/share/gander/themes/slate/slate.py --apps tumbletv --video /suite/ridge-dark.mp4 --out /tmp/Test.qlbackup
