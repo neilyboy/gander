@@ -1,0 +1,29 @@
+name: Home TV Ubuntu rehearsal
+on:
+  push:
+    branches: [feat/unified-fleet]
+    paths: ['deploy/**', '.github/workflows/home-tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install on an isolated Ubuntu runner
+        run: sudo bash deploy/home-tv.sh install
+      - name: Check idempotence and cold restart
+        run: |
+          sudo bash -eu <<'CHECK'
+          before=$(sha256sum /opt/home-tv/{access.json,controller/auth.json,controller/secret.key,compose.json})
+          bash deploy/home-tv.sh install
+          bash deploy/home-tv.sh stop
+          bash deploy/home-tv.sh start
+          bash deploy/home-tv.sh backup
+          test "$before" = "$(sha256sum /opt/home-tv/{access.json,controller/auth.json,controller/secret.key,compose.json})"
+          test "$(stat -c %a /opt/home-tv/access.json)" = 600
+          CHECK
