@@ -12,6 +12,9 @@ import (
 )
 
 type fleetBoxDetails struct {
+	PlayerBuild       int64  `json:"playerBuild,omitempty"`
+	FreeMiB           int64  `json:"freeMiB"`
+	Storage           string `json:"storage,omitempty"`
 	IP                string `json:"ip"`
 	Name              string `json:"name,omitempty"`
 	Online            bool   `json:"online"`
@@ -70,6 +73,13 @@ func inspectFleetBox(ip string) fleetBoxDetails {
 		return st
 	}
 	st.Online = true
+	st.FreeMiB = freeMiB(shellFirst(a, "df -k /data"))
+	if st.FreeMiB >= 0 {
+		st.Storage = fmt.Sprintf("%d MiB free", st.FreeMiB)
+	}
+	if present, e := packageInstalledForUser(a, "tv.vanilla.live"); e == nil && present {
+		st.PlayerBuild = installedVersionCode(a, "tv.vanilla.live")
+	}
 	st.Name = deviceName(a)
 	st.Model, _ = a.sh("getprop", "ro.product.model")
 	st.Maker, _ = a.sh("getprop", "ro.product.manufacturer")
@@ -158,6 +168,12 @@ var allowedRemoteKeys = map[string]bool{
 }
 
 func fleetControl(ip, action, value string, log logger) error {
+	if action == "tumble-tab" {
+		box, ok := boxByID(ip)
+		if !ok || box.Serial == "" || !playerTab(value) {
+			return fmt.Errorf("select a verified TV and player section")
+		}
+	}
 	a, err := connect(ip, func(m string) { log("%s", m) })
 	if err != nil {
 		return err
@@ -168,6 +184,17 @@ func fleetControl(ip, action, value string, log logger) error {
 		"playpause": "KEYCODE_MEDIA_PLAY_PAUSE", "volumeup": "KEYCODE_VOLUME_UP", "volumedown": "KEYCODE_VOLUME_DOWN", "mute": "KEYCODE_VOLUME_MUTE",
 	}
 	switch action {
+	case "tumble-tab":
+		box, ok := boxByID(ip)
+		if !ok || box.Serial == "" || adbDeviceSerial(a) != box.Serial {
+			return fmt.Errorf("TV identity changed")
+		}
+		out, e := a.sh("am", "start", "-W", "-n", "tv.vanilla.live/.MainActivity", "--es", "tab", value)
+		if e != nil || !strings.Contains(out, "Status: ok") {
+			return fmt.Errorf("unable to open TumbleTV; check installation")
+		}
+		log("Opened TumbleTV: %s", value)
+		return nil
 	case "key":
 		if !allowedRemoteKeys[value] {
 			return fmt.Errorf("unsupported key %q", value)

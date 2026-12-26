@@ -1,4 +1,10 @@
+import Remote from './Remote'
+import Workspace,{meshOrigin} from './Workspace'
+import Studio,{Design} from './Studio'
+import {Palette} from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Monitor, Send, Package, Boxes, Folder, Cable, History, ShieldCheck, Bird, UploadCloud, Sun, Moon, LogOut } from 'lucide-react';
+import {LayoutDashboard,CalendarClock,RefreshCw,ChevronRight,Radio,Activity,Search,SlidersHorizontal,CheckCircle2,TriangleAlert,Clock3,Info} from 'lucide-react';
 
 type AuthState = { hasPassword: boolean; signedIn: boolean; canSetup: boolean };
 type BoxRecord = {
@@ -6,6 +12,7 @@ type BoxRecord = {
   android?: string; sdk?: string; serial?: string; abi?: string; family?: string; desiredApps?: string[]; chanmeshUser?: string; addedAt?: number; lastSeen?: number;
 };
 type CatalogApp = {
+  homeTile?:boolean;
   id: string; name: string; kind: string; repo?: string; directUrl?: string; packageName?: string; assetMatch?: string;
   license?: string; homepage?: string; notes?: string; enabled: boolean; defaultInstall?: boolean; dependsOn?: string[]; prerelease?: boolean;
   replaceMismatch?: boolean; configProtocol?: string; configActivity?: string; setupAutomation?: string;
@@ -15,11 +22,12 @@ type ConfigAdapter = {
   captureDir?: string; remoteDir?: string; packageMatch?: string; importActivity?: string; automation?: string;
 };
 type CatalogStatus = CatalogApp & { version?: string; asset?: string; url?: string; error?: string };
-type AppState = { boxes: BoxRecord[]; catalog: CatalogApp[]; desiredApps?: string[]; chanmesh?: ChanMeshSettings; configAdapters?: ConfigAdapter[] };
+type AppState = { updatedAt?:number; boxes: BoxRecord[]; catalog: CatalogApp[]; desiredApps?: string[]; chanmesh?: ChanMeshSettings; configAdapters?: ConfigAdapter[] };
 type ChanMeshSettings = { url?: string; username?: string; password?: string; sharedDeviceName?: string; autoSync?: boolean };
 type FleetDetails = {
+  playerBuild?:number; freeMiB?:number;
   ip: string; name?: string; online: boolean; error?: string; model?: string; maker?: string; android?: string; foreground?: string;
-  wifiSignal?: string; ipAddress?: string; internetReachable?: boolean; group?: string; abi?: string; checkedAt?: number;
+  wifiSignal?: string; storage?:string; ipAddress?: string; internetReachable?: boolean; group?: string; abi?: string; checkedAt?: number;
 };
 type Operation = { id: string; kind: string; status: string; error?: string; createdAt: number; finishedAt?: number; logs: string[] };
 type BloatPkg = { package: string; label: string; kind?: string };
@@ -30,6 +38,7 @@ async function api<T = any>(path: string, body?: any): Promise<T> {
   const r = await fetch(path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });
+  if(r.headers.get('X-Gander-Preview')==='1')document.documentElement.dataset.preview='true'
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : await r.text();
   if (!r.ok) throw new Error((data as any)?.error || String(data));
@@ -52,14 +61,32 @@ function fmtSize(n: number) {
 function cx(...parts: Array<string | false | undefined>) { return parts.filter(Boolean).join(' '); }
 
 const tabs = [
-  ['fleet', 'Fleet'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
+  ['overview','Overview'],
+  ['home','Gander Home'],
+  ['remote','Remote Boxes'],
+  ['family','Friends & Family'],
+  ['fleet', 'Fleet'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
+const icons = [LayoutDashboard,Palette,Radio,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
 type Tab = typeof tabs[number][0];
+const tabFromURL=():Tab=>tabs.find(([key])=>key===location.hash.slice(1).split('/')[0])?.[0]||'overview'
+const planPages:Record<string,string>={'#plans/history':'History','#plans/sync':'TV sync','#plans/library':'APK library','#plans/profiles':'Profiles'}
 
 export default function App() {
+  const [design,designForFamily]=useState<Design>()
+  const [repair,prepare]=useState<{id:string;apps:string[]}>()
+  const [light,toggle]=useState(()=>{try{return localStorage.getItem('gander-theme')==='light'}catch{return false}});
+  useEffect(()=>{document.documentElement.dataset.theme=light?'light':'dark';try{localStorage.setItem('gander-theme',light?'light':'dark')}catch{}},[light]);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [authError, setAuthError] = useState('');
-  const [tab, setTab] = useState<Tab>('fleet');
+  const [tab, selectTab] = useState<Tab>(tabFromURL);
+  const [remotePreview,previewRemote]=useState<boolean>()
+  useEffect(()=>{if(tab!=='home')previewRemote(undefined)},[tab])
+  useEffect(()=>{if(tab!=='family')designForFamily(undefined);if(tab!=='deploy')prepare(undefined)},[tab])
+  function setTab(next:Tab){location.hash=next;selectTab(next)}
+  useEffect(()=>{const sync=()=>selectTab(tabFromURL());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
+  useEffect(()=>{document.title=auth?.signedIn?(tabs.find(([id])=>id===tab)?.[1]||'Overview')+' · Gander':'Gander'},[tab,auth?.signedIn])
+  const [targets,target]=useState<string[]>([])
   const [state, setState] = useState<AppState>({ boxes: [], catalog: [] });
   const [details, setDetails] = useState<Record<string, FleetDetails>>({});
   const [selected, setSelected] = useState('');
@@ -81,14 +108,14 @@ export default function App() {
   }, []);
 
   useEffect(() => { loadAuth(); }, [loadAuth]);
-  useEffect(() => { if (auth && !auth.signedIn) setTab('fleet'); }, [auth]);
-  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+  useEffect(() => { if (auth && !auth.signedIn){target([])} }, [auth]);
+  useEffect(() => { window.scrollTo(0, 0); target([]) }, [tab]);
   useEffect(() => { if (auth?.signedIn) { loadState(); loadOperations(); } }, [auth?.signedIn, loadState, loadOperations]);
   useEffect(() => {
     if (!auth?.signedIn) return;
-    const t = setInterval(loadOperations, 2200);
+    const t = setInterval(()=>{if(!document.hidden)loadOperations()}, operations.some(o=>o.status==='running')?2200:15000);
     return () => clearInterval(t);
-  }, [auth?.signedIn, loadOperations]);
+  }, [auth?.signedIn, loadOperations, operations.some(o=>o.status==='running')]);
 
   async function refreshFleet() {
     const r = await api<{ boxes: FleetDetails[] }>('/api/boxes/details');
@@ -110,6 +137,7 @@ export default function App() {
             clearInterval(timer);
             loadState();
             after?.();
+            if (after && cur.status==='failed') notify('Remote command failed. See Operations.');
             if (!after) notify(`Operation ${cur.kind} ${cur.status}`);
           }
         } catch { clearInterval(timer); }
@@ -123,15 +151,25 @@ export default function App() {
   const selectedBox = state.boxes.find(b => b.id === selected);
   return <div className="shell">
     <aside className="sidebar">
-      <div className="brandmark"><span className="goose">◆</span> Gander</div>
-      <div className="tagline">Android TV fleet control</div>
-      <nav>{tabs.map(([id, label]) => <button key={id} className={cx('navitem', tab === id && 'active')} onClick={() => setTab(id)}>{label}</button>)}</nav>
+      <div className="brandmark"><Bird className="goose" size={32}/> Gander</div>
+      <div className="tagline">Rooms &amp; TV controls</div>
+      <Workspace page="Gander" server={state.chanmesh?.url}/>
+      <nav>{tabs.map(([id, label],i) => {const Icon=icons[i];return <button key={id} className={cx('navitem', tab === id && 'active')} onClick={() => setTab(id)}><Icon size={17}/>{label}{id==='operations'&&operations.some(o=>o.status==='running')&&<span className="pill">Live</span>}</button>})}</nav>
+      <button className="ghost theme" onClick={()=>toggle(!light)}>{light?<Moon size={16}/>:<Sun size={16}/>}{light?'Dark':'Light'} mode</button>
       <div className="sidefooter">
         <span>{state.boxes.length} box{state.boxes.length === 1 ? '' : 'es'}</span>
-        <button className="link" onClick={async () => { await api('/api/auth/logout', {}); loadAuth(); }}>Sign out</button>
+        <button className="link" onClick={async () => { await api('/api/auth/logout', {}); setState({boxes:[],catalog:[]});setDetails({});setOperations([]);loadAuth(); }}><LogOut size={15}/>Sign out</button>
       </div>
     </aside>
     <main>
+      <div className="warning sandbox">Isolated preview · Plans are saved here only. No TV actions, external checks or scheduled jobs will run.</div>
+      {tab==='fleet'&&<div className="quick"><button className="primary" onClick={()=>setTab('deploy')}><Send size={16}/>New deployment</button></div>}
+      {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
+      {tab==='home'&&<Studio remote={remotePreview} exit={()=>previewRemote(undefined)} key={String(remotePreview)} catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
+      {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
+      {tab==='remote'&&<Remote preview={silo=>{previewRemote(silo);setTab('home')}} api={api}/>}
+      {tab==='family'&&<FamilySetup state={state} runOp={runOp} design={design}/>}
+      {tab==='plans'&&<Plans initial={targets} state={state} selected={selected} notify={notify}/>}
       {toast && <div className="toast">{toast}</div>}
       {tab === 'fleet' && <FleetPage state={state} details={details} selected={selected} setSelected={setSelected} refreshFleet={refreshFleet} runOp={runOp} loadState={loadState} notify={notify} />}
       {tab === 'provision' && <ProvisionPage state={state} selected={selected} setSelected={setSelected} runOp={runOp} />}
@@ -140,7 +178,7 @@ export default function App() {
       {tab === 'integrations' && <IntegrationsPage state={state} loadState={loadState} notify={notify} />}
       {tab === 'operations' && <OperationsPage operations={operations} />}
       {tab === 'security' && <SecurityPage notify={notify} />}
-      {selectedBox && tab !== 'operations' && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
+      {selectedBox && ['fleet','catalog','configs','provision'].includes(tab) && <div className="selectedbar">Selected box: <b>{selectedBox.name || selectedBox.model || selectedBox.id}</b><span>{selectedBox.id}</span></div>}
     </main>
   </div>;
 }
@@ -159,7 +197,7 @@ function Login({ auth, onDone }: { auth: AuthState; onDone: () => void }) {
   }
   return <div className="loginpage">
     <form className="logincard" onSubmit={submit}>
-      <div className="brandmark large"><span className="goose">◆</span> Gander</div>
+      <div className="brandmark large"><Bird className="goose" size={38}/> Gander</div>
       <p>{setup ? 'Choose the password for this self-hosted console.' : 'Sign in to manage your Android TV fleet.'}</p>
       {setup && !auth.canSetup && <div className="warning">Open Gander directly from the home network to perform first-time setup.</div>}
       <input autoFocus type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={setup ? 'New password (8+ characters)' : 'Password'} />
@@ -175,7 +213,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   refreshFleet: () => Promise<void>; runOp: (path: string, body: any, after?: () => void) => Promise<void>; loadState: () => Promise<void>; notify: (s: string) => void;
 }) {
   const [checking, setChecking] = useState(false);
-  const [shotTick, setShotTick] = useState(Date.now());
+  const [shotTick, setShotTick] = useState(0);
   const [discovered, setDiscovered] = useState<Discovered[]>([]);
   const [scanning, setScanning] = useState(false);
   const [pairAddr, setPairAddr] = useState('');
@@ -221,11 +259,11 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
     <section className="hero">
       <div>
         <h1>Fleet overview</h1>
-        <p>Discover, inspect, control, and maintain every Android TV box from one local control plane.</p>
+        <p>Select a TV for individual controls or start a deployment across rooms.</p>
       </div>
       <div className="stats">
         <div><b>{state.boxes.length}</b><span>boxes</span></div>
-        <div><b>{onlineCount || '–'}</b><span>online</span></div>
+        <div><b>{Object.keys(details).length ? onlineCount : '–'}</b><span>online</span></div>
         <div><b>{groups.length}</b><span>groups</span></div>
       </div>
     </section>
@@ -237,18 +275,21 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
         {groups.map(([group, boxes]) => <div key={group}>
           <div className="grouplabel">{group}</div>
           {boxes.map(box => {
-            const d = details[box.id];
+            const d = details[box.id]||details[box.address];
             return <div className={cx('boxrow', selected === box.id && 'selected')} key={box.id} onClick={() => setSelected(box.id)}>
-              <img src={`/api/boxes/screenshot?box=${encodeURIComponent(box.id)}&t=${shotTick}`} alt="" onError={e => (e.currentTarget.style.visibility = 'hidden')} />
+              <button className="screenicon" aria-label={'Select '+(box.name||box.id)}><Monitor size={25}/></button>
               <div className="boxmeta">
                 <b>{box.name || d?.name || box.model || box.id}</b>
+                <small>{[box.model,box.android&&'Android '+box.android,box.abi].filter(Boolean).join(' · ')}</small>
                 <small>{box.id}</small>
                 <div className="pills">
                   {d?.online ? <span className="pill ok">online</span> : d?.error ? <span className="pill bad">offline</span> : <span className="pill">not scanned</span>}
                   {d?.foreground && <span className="pill">{d.foreground}</span>}
                   {d?.wifiSignal && <span className="pill">Wi-Fi {d.wifiSignal}</span>}
+                  {d?.storage&&<span className="pill">{d.storage}</span>}
+                  {!!d?.playerBuild&&<span className="pill">TumbleTV {d.playerBuild}</span>}
                 </div>
-                <input className="groupinput" defaultValue={box.group || ''} placeholder="group" onClick={e => e.stopPropagation()} onBlur={e => updateBox(box, { group: e.target.value.trim() })} />
+                <input aria-label="Group" className="groupinput" defaultValue={box.group || ''} placeholder="Add group" onClick={e => e.stopPropagation()} onBlur={e => {if(e.target.value.trim()!==(box.group||''))updateBox(box, { group: e.target.value.trim() }).catch(e=>notify(e.message))}} />
               </div>
               <div className="rowactions" onClick={e => e.stopPropagation()}>
                 <button onClick={() => runOp('/api/boxes/inspect', { box: box.id }, check)}>Inspect</button>
@@ -279,11 +320,13 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
 
     {selected && <section className="card livecontrol">
       <div className="controlscreen">
-        <img key={shotTick + selected} src={`/api/boxes/screenshot?box=${encodeURIComponent(selected)}&t=${shotTick}`} alt="box screenshot" onError={e => (e.currentTarget.style.visibility = 'hidden')} />
+        {shotTick?<img key={shotTick + selected} src={`/api/boxes/screenshot?box=${encodeURIComponent(selected)}&t=${shotTick}`} alt="TV screen unavailable" onError={()=>setShotTick(0)} />:<button className="screenpreview" onClick={()=>setShotTick(Date.now())}><Monitor/>Show selected TV screen</button>}
       </div>
       <div className="controlpanel">
         <div className="cardhead"><h2>Live remote</h2><button className="ghost" onClick={() => setShotTick(Date.now())}>Refresh screen</button></div>
         <p className="muted">{selDetail?.online ? `${selDetail.model || ''} · ${selDetail.foreground || 'foreground unknown'}` : 'Screen refreshes after each key.'}</p>
+        <strong>TumbleTV</strong><p className="muted">Open on {state.boxes.find(b=>b.id===selected)?.name||'this TV'}. This can interrupt playback.</p>
+        <div className="buttonrow">{['Guide','Favorites','Sports','Movies','Series','Search','Settings'].map(t=><button key={t} disabled={!state.boxes.find(b=>b.id===selected)?.serial} onClick={()=>control('tumble-tab',t)}>{t}</button>)}</div>
         <div className="dpad">
           <span /><button onClick={() => key('up')}>↑</button><span />
           <button onClick={() => key('left')}>←</button><button className="ok" onClick={() => key('center')}>OK</button><button onClick={() => key('right')}>→</button>
@@ -316,6 +359,102 @@ const provisionPlanKey = 'gander-provision-plan';
 const removalSelections: Record<string, string[]> = {};
 function loadProvisionPlan(): ProvisionPlan {
   try { return JSON.parse(sessionStorage.getItem(provisionPlanKey) || '{}') as ProvisionPlan; } catch { return {}; }
+}
+
+function FamilySetup({state,runOp,design}:{state:AppState;runOp:(path:string,body:any)=>Promise<void>;design?:Design}){
+ type Preset={label:string;apps?:string[];home?:boolean;status?:string;at?:number;free?:number}
+ const standard=['qlauncher','tiviate','electriceel']
+ const available=state.catalog.filter(a=>a.enabled&&((a.homeTile&&a.kind!=="launcher"&&a.packageName)||[...standard,'tumbletv','cannoli','jellyfin'].includes(a.id)))
+ const [layout,include]=useState(!!design)
+ const [apps,pick]=useState(()=>(design?['qlauncher',...design.Order]:standard).filter(id=>available.some(a=>a.id===id)))
+ const [book,setBook]=useState<{devices:Preset[];profiles:Preset[]}>()
+ const [label,nameBox]=useState(''),[preset,namePreset]=useState(''),[feedback,tell]=useState('')
+ const reload=()=>api('/api/family/book').then(setBook).catch(()=>tell('Cannot load recipient records. Reopen this page before setup.'))
+ useEffect(()=>{void reload()},[])
+ function choose(p:Preset){
+  const ids=p.apps||[]
+  if(ids.some(id=>!available.some(a=>a.id===id))){tell('A required app is disabled. Enable it in Apps first.');return}
+  pick(ids);setHome(!!p.home);show(false);tell('Selected '+p.label+'. Review the apps before applying.')
+ }
+ async function savePreset(del=false){
+  wait(true)
+  try{await api('/api/family/profile',{label:preset.trim(),apps,home:activate,delete:del});namePreset('');tell(del?'Preset removed.':'Preset saved.');await reload()}
+  catch(e){tell((e as Error).message)}finally{wait(false)}
+ }
+ const [address,setAddress]=useState(''),[pairing,pair]=useState(''),[code,setCode]=useState('')
+ const [home,setHome]=useState(true),[busy,wait]=useState(false),[message,note]=useState(''),[review,show]=useState(false)
+ const [device,setDevice]=useState<{model:string;android:string;fingerprint:string;sweep:{standard:BloatPkg[];optional:BloatPkg[];other:BloatPkg[]};known:Preset;free:number}>()
+ const [remove,select]=useState<string[]>([])
+ const protectedIds=new Set(apps)
+ protectedIds.forEach(id=>state.catalog.find(a=>a.id===id)?.dependsOn?.forEach(dep=>protectedIds.add(dep)))
+ const keepPackages=new Set(state.catalog.filter(a=>protectedIds.has(a.id)).map(a=>a.packageName))
+ const visible=(p:BloatPkg)=>!keepPackages.has(p.package)
+ const standardRows=device?.sweep.standard.filter(visible)||[]
+ const options=device?.sweep.optional.filter(visible)||[]
+ const others=device?.sweep.other.filter(visible)||[]
+ const checked=[...standardRows,...options].filter(p=>remove.includes(p.package))
+ const cleanRow=(p:BloatPkg)=><label className="check" key={p.package}><input disabled={busy} type="checkbox" checked={remove.includes(p.package)} onChange={()=>{select(toggleId(remove,p.package));show(false)}}/><span>{p.label}<small>{p.kind} · {p.package}</small></span></label>
+ const activate=home&&apps.includes('qlauncher')
+ const compatible=design&&activate&&apps.length===design.Order.length+1&&design.Order.every(id=>apps.includes(id))
+ async function inspect(pairOnly:boolean){
+  wait(true);note('');setDevice(undefined);select([]);show(false)
+  try{
+   if(pairOnly){await api('/api/family/pair',{pair:pairing,code});note('Paired. Enter the connect address from the main Wireless debugging screen.')}
+   else {const d=await api('/api/family/inspect',{address});setDevice(d);nameBox(d.known.label||'');select(d.sweep.standard.map((p:BloatPkg)=>p.package))}
+  }catch(e){note(pairOnly?'Pairing failed. Check the pairing address and code.':(e as Error).message)}
+  finally{setCode('');wait(false)}
+ }
+ return <div className="overview">
+ <header className="ovhead"><div><h1>Friends &amp; Family</h1><p>Prepare one local TV at a time. Recipients sign in on their own device.</p></div><span className="pill"><ShieldCheck size={15}/> Outside household updates</span></header>
+ <section className="card"><h2>Recipient devices {book&&' · '+book.devices.length}</h2>
+ <p>Local records only. No saved connection addresses, household playlists or background check-ins.</p>
+ {book?.devices.length===0&&<p>Apply a setup to add the first device.</p>}
+ {book?.devices.map(d=><div className="recipientRow" key={d.label}><Monitor size={19}/><div><strong>{d.label}</strong><small>{d.at?new Date(d.at*1000).toLocaleDateString()+' · '+d.free+' MiB free at setup':'No live connection'}</small></div><span>{d.status}</span>{d.apps?.length?<button disabled={busy} onClick={()=>choose(d)}>Reuse app choices</button>:null}</div>)}
+ </section>
+ <section className="card"><h2>Setup presets</h2>
+ <div className="buttonrow">{[{label:'Standard',apps:standard,home:true},{label:'Essentials',apps:['qlauncher','tiviate'],home:true},{label:'TumbleTV kit',apps:['qlauncher','tumbletv','electriceel'],home:true},...(book?.profiles||[])].map((p,i)=><button key={i} disabled={busy} onClick={()=>choose(p)}>{p.label}</button>)}</div>
+ <p>Clean start is on by default. Inspect the TV to see which bundled apps are selected for removal. Presets save app choices and Home only.</p>
+ <div className="buttonrow"><input style={{maxWidth:290}} aria-label="Preset name" placeholder="Custom preset name" maxLength={40} value={preset} onChange={e=>namePreset(e.target.value)}/>
+ <button disabled={busy||!book||!preset.trim()||!apps.length} onClick={()=>savePreset()}>{book?.profiles.some(p=>p.label.toLowerCase()===preset.trim().toLowerCase())?'Update preset':'Save current choices'}</button>
+ {book?.profiles.some(p=>p.label.toLowerCase()===preset.trim().toLowerCase())&&<button className="danger" disabled={busy} onClick={()=>{if(confirm('Remove this preset? Existing devices will not change.'))void savePreset(true)}}>Remove preset</button>}</div>
+ {feedback&&<p role="status">{feedback}</p>}</section>
+ <div className="grid two">
+ <section className="card"><h2>Connect once</h2>
+ <p>Use a new or factory-reset box. Finish Android setup first. This workflow does not erase previous sign-ins.</p>
+ <details><summary>Pair with a code</summary>
+ <label>Pairing IP and port<input disabled={busy} value={pairing} onChange={e=>pair(e.target.value)}/></label>
+ <label>Temporary pairing code<input autoComplete="off" type="password" inputMode="numeric" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label>
+ <button disabled={busy||!pairing||!/^\d{6}$/.test(code)} onClick={()=>inspect(true)}>Pair only</button></details>
+ <label>Connect IP and port<input disabled={busy} placeholder="Address shown under Wireless debugging" value={address} onChange={e=>{setAddress(e.target.value);setDevice(undefined);select([]);show(false);note('')}}/></label>
+ <button disabled={!address||busy} onClick={()=>inspect(false)}>{busy?'Working…':'Inspect without saving'}</button>
+ {message&&<p role="status">{message}</p>}
+ {device&&<><h3>{device.model} · Android {device.android}</h3>
+ <p className={device.free<350?'warning':''}>{device.free<0?'Storage unknown':device.free+' MiB free'} · 350 MiB minimum</p>
+ <label>Device label<input placeholder="Room or nickname only" maxLength={40} value={label} onChange={e=>{nameBox(e.target.value);show(false)}}/></label>
+ <h3>Clean start · {checked.length} selected</h3>
+ <p>Apps install first. Checked bundles are then removed or disabled for the main profile. Android, updates, remote controls and fallback Home stay in place.</p>
+ <div className="buttonrow"><button disabled={busy} onClick={()=>{select(standardRows.map(p=>p.package));show(false)}}>Recommended cleanup</button><button disabled={busy} onClick={()=>{select([]);show(false)}}>Keep all</button></div>
+ {standardRows.length===0?<p>No known bundles enabled.</p>:<details open><summary>Bundled apps &amp; promotions · {standardRows.length}</summary>{standardRows.map(cleanRow)}</details>}
+ {options.length>0&&<details><summary>Optional features · {options.length}</summary><p>Kept by default. Removing Cast or Search can affect TV features.</p>{options.map(cleanRow)}</details>}
+ {others.length>0&&<details open><summary>Review on TV · {others.length}</summary><p>These are outside the cleanup list. Check them in Android Settings before handoff.</p>{others.map(p=><p key={p.package}>{p.label}<small>{p.package}</small></p>)}</details>}</>}
+ </section>
+ <section className="card"><h2>Apps for the recipient</h2><p>Install the apps only. The recipient signs in to their own services on the TV.</p>
+ {available.some(a=>a.id==='tiviate')?<p>Tiviate is the family default. Choose “Easier with your phone” in Tiviate to add a playlist from a phone on the same Wi-Fi.</p>:<p className="warning">Tiviate is unavailable. Enable it in Apps or choose another player.</p>}
+ {available.map(a=><label className="check" key={a.id}><input type="checkbox" checked={apps.includes(a.id)} onChange={()=>{pick(toggleId(apps,a.id));show(false)}}/><span>{a.name}<small>{a.kind}</small></span></label>)}
+ {apps.includes('silo')&&<p>Silo will install without account setup. Check for an existing session before handoff. The recipient signs in on the TV.</p>}
+ {apps.includes('qlauncher')&&<label className="check"><input type="checkbox" checked={home} onChange={e=>{setHome(e.target.checked);show(false)}}/>Make QLauncher the Home screen</label>}
+ <p>Gander keeps a local package backup. No fleet enrollment, scheduled updates, household backups or ChanMesh sign-in.</p>
+ {design&&<label className="check"><input type="checkbox" disabled={!compatible||busy} checked={!!compatible&&layout} onChange={e=>{include(e.target.checked);show(false)}}/>{design.Palette} · New QLauncher installations only. Confirm the generated layout on TV. {!compatible&&'Restore the blueprint apps and Home to include it.'}</label>}
+ {!review?<button className="primary" disabled={!book||!device||device.free<350||!label.trim()||busy||!apps.length} onClick={()=>show(true)}>Review setup</button>:device&&<>
+ <div className="warning">Apply to {device.model} at {address}: install {state.catalog.filter(a=>protectedIds.has(a.id)).map(a=>a.name).join(', ')}. {activate?'Activate QLauncher.':'Keep the current launcher.'}
+ <p>Remove or disable ({checked.length}): {checked.map(p=>p.label).join(', ')||'None'}.</p>
+ {others.length>0&&<p>Left for manual review: {others.map(p=>p.label).join(', ')}.</p>}</div>
+ <p>Save “{label.trim()}” to recipient devices only.</p>
+ {compatible&&layout&&<p>Open {design?.Palette} layout for on-TV confirmation. No sign-ins included.</p>}
+ <div className="buttonrow"><button onClick={()=>show(false)}>Back</button><button className="primary" disabled={busy} onClick={async()=>{wait(true);try{await runOp('/api/family/apply',{label:label.trim(),address,fingerprint:device.fingerprint,apps,remove:checked.map(p=>p.package),home:activate,design:compatible&&layout?design:undefined})}finally{wait(false);show(false)}}}>Apply to this box</button></div></>}
+ </section></div>
+ <section className="card"><h2>Before it leaves</h2><ol><li>Finish pending Android updates. Restart and check the Home button, remote and installed apps.</li><li>Inspect again to catch bundles restored during setup. Review remaining apps in Settings.</li><li>Confirm no home accounts or playlists are present. Leave provider sign-in to the recipient.</li><li>Forget the paired computer, revoke debugging authorizations and turn off USB and wireless debugging.</li><li>Forget your home Wi-Fi network last.</li></ol></section>
+ </div>
 }
 
 function ProvisionPage({ state, selected, setSelected, runOp }: { state: AppState; selected: string; setSelected: (s: string) => void; runOp: (path: string, body: any) => Promise<void> }) {
@@ -445,6 +584,7 @@ function CatalogPage({ state, selected, runOp, loadState, notify }: { state: App
         <label>License<input value={editing.license || ''} onChange={e => setEditing({ ...editing, license: e.target.value })} placeholder="GPL-3.0, MIT, Apache-2.0…" /></label>
         <label>Notes<textarea value={editing.notes || ''} onChange={e => setEditing({ ...editing, notes: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={editing.enabled} onChange={e => setEditing({ ...editing, enabled: e.target.checked })} /> Enabled</label>
+        <label className="check"><input type="checkbox" checked={!!editing.homeTile} disabled={editing.kind==='launcher'||!editing.packageName} onChange={e=>setEditing({...editing,homeTile:e.target.checked})}/> Offer in Home and Friends &amp; Family (requires package name)</label>
         <label className="check"><input type="checkbox" checked={!!editing.prerelease} onChange={e => setEditing({ ...editing, prerelease: e.target.checked })} /> Track newest prerelease</label>
         <label className="check"><input type="checkbox" checked={!!editing.replaceMismatch} onChange={e => setEditing({ ...editing, replaceMismatch: e.target.checked })} /> Allow desired-state repair to replace a same-version install when its APK differs</label>
         <label>Launcher automation<select value={editing.setupAutomation || ''} onChange={e => setEditing({ ...editing, setupAutomation: e.target.value })}><option value="">None</option><option value="qlauncher">QLauncher safe setup/home override</option></select></label>
@@ -654,6 +794,235 @@ function SecurityPage({ notify }: { notify: (s: string) => void }) {
   </>;
 }
 
+type Build={Package:string;Version:number;Digest:string;Token:string};
+function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;selected:string;initial:string[];missing?:string[];runOp:(p:string,b:any)=>Promise<void>;notify:(s:string)=>void}){
+ const [ids,pick]=useState<string[]>(initial.length?initial:selected?[selected]:[]);
+ const [mode,choose]=useState(missing?'apps':'apk');
+ const [apps,selectApps]=useState<string[]>(missing||[]);
+ const [items,setItems]=useState<ConfigArtifact[]>([]);
+ const [index,setIndex]=useState('');
+ const [build,setBuild]=useState<Build>();
+ const [busy,wait]=useState(false);
+ const [stop,setStop]=useState(true);
+ const [review,show]=useState(false);
+ const [query,search]=useState('');
+ const targets=state.boxes.filter(b=>ids.includes(b.id));
+ const groups=[...new Set(state.boxes.map(b=>b.group||'Ungrouped'))];
+ const config=index===''?undefined:items[Number(index)];
+ const catalog=state.catalog.filter(a=>a.enabled);
+ const modes={apk:'Upload APK',audit:'Check apps',apps:'Install apps',config:'Send config',player:'Sync Tumble TV'};
+ const action=modes[mode as keyof typeof modes];
+ const ready=targets.length>0&&targets.every(b=>b.serial)&&(mode==='player'?state.chanmesh?.autoSync:mode==='apk'?!!build:mode==='config'?!!config:apps.length>0);
+ const summary=mode==='player'?'Opens Tumble TV and applies each saved ChanMesh mapping. This may interrupt playback.':mode==='apk'?build?.Package+' · version '+build?.Version:mode==='config'?config?.app+' / '+config?.name:catalog.filter(a=>apps.includes(a.id)).map(a=>a.name).join(', ');
+ useEffect(()=>{api<ConfigArtifact[]>('/api/configs').then(setItems).catch(e=>notify(e.message))},[]);
+ useEffect(()=>()=>{if(build)api('/api/rollout/discard',{token:build.Token}).catch(()=>{})},[build]);
+ async function upload(file?:File){
+  if(!file||busy)return;
+  if(!/\.apk$/i.test(file.name)||file.size>256*1024*1024){notify('Select a standalone APK up to 256 MiB');return}
+  wait(true);setBuild(undefined);
+  const form=new FormData();form.append('file',file);
+  try{setBuild(await apiForm<Build>('/api/rollout/stage',form))}catch(e){notify((e as Error).message)}finally{wait(false)}
+ }
+ function flip(arr:string[],id:string){return arr.includes(id)?arr.filter(x=>x!==id):[...arr,id]}
+ async function launch(){
+  if(!ready||busy)return;wait(true);
+  try{await runOp('/api/rollout',{mode,revision:state.updatedAt,modified:config?.modified,boxes:targets.map(b=>b.id),apps,app:config?.app,name:config?.name,token:build?.Token,stopOnError:stop})}finally{wait(false);show(false)}
+ }
+ return <>
+ <section className="hero"><div><h1>{review?'Review deployment':'Deploy'}</h1><p>{review?'Only the boxes listed here will be contacted.':'Choose one box, a group or the whole fleet. No changes until you confirm.'}</p></div></section>
+ {review?<section className="card narrow"><h2>{action}</h2><p>{summary}</p>
+ {mode==='apk'&&<p>Android will check the signature and compatibility. Installing may restart the app. Only install builds you trust.</p>}
+ {mode==='config'&&<div className="warning">Configurations can include personal settings or logins. Use only a shareable backup. The adapter may open an import screen or complete the import automatically.</div>}
+ {mode==='apps'&&<p>Includes catalog dependencies and configured permission grants. No ChanMesh login changes.</p>}
+ <h3>{targets.length} selected · in order</h3>
+ {targets.map(b=><p key={b.id}>{b.name||b.model} · {b.id}{mode==='player'&&<small>{b.chanmeshUser?'Individual mapping':state.chanmesh?.sharedDeviceName?'Shared mapping':'Missing mapping'}</small>}</p>)}
+ <label className="check"><input type="checkbox" checked={stop} onChange={e=>setStop(e.target.checked)}/>Stop after the first failure</label>
+ <div className="buttonrow"><button disabled={busy} onClick={()=>show(false)}>Back</button><button className="primary" disabled={busy||!ready} onClick={launch}>{action} on {targets.length} {targets.length===1?'box':'boxes'}</button></div></section>:
+ <section className="grid two">
+ <div className="card"><div className="cardhead"><h2>Targets</h2><span className="pill">{targets.length} of {state.boxes.length} selected</span></div>
+ <div className="buttonrow"><button onClick={()=>pick(state.boxes.map(b=>b.id))}>All boxes</button><button onClick={()=>pick([])}>Clear</button>
+ {groups.map(g=><button key={g} onClick={()=>pick(state.boxes.filter(b=>(b.group||'Ungrouped')===g).map(b=>b.id))}>{g}</button>)}</div>
+ <input type="search" placeholder="Find a room, group or model" aria-label="Find boxes" value={query} onChange={e=>search(e.target.value)}/>
+ {!state.boxes.length&&<p>Connect a TV from Fleet first.</p>}
+ {state.boxes.filter(b=>[b.name,b.model,b.id,b.group].join(' ').toLowerCase().includes(query.toLowerCase())).map(b=><label key={b.id} className="check target"><input type="checkbox" checked={ids.includes(b.id)} onChange={()=>pick(flip(ids,b.id))}/><Monitor size={18}/><span>{b.name||b.model||b.id}<small>{b.group||'Ungrouped'} · {b.id} · {b.abi||'ABI unknown'}</small>{!b.serial&&<small className="danger">Reconnect to save a serial</small>}</span></label>)}
+ </div>
+ <div className="card"><h2>Action</h2>
+ <div className="actions">{Object.entries(modes).map(([k,v])=><button aria-pressed={mode===k} key={k} onClick={()=>choose(k)}>{v}</button>)}</div>
+ {mode==='player'?<p>{state.chanmesh?.autoSync?'Uses the existing managed login for each box, falling back to the configured shared mapping. Requires a verified catalog build. Does not create accounts or reset passwords.':'Enable ChanMesh sync in Integrations and check the device mappings first.'}</p>:mode==='apk'?<>
+ <label className="drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();upload(e.dataTransfer.files[0])}}><UploadCloud size={30}/><b>{busy?'Inspecting…':'Drop an APK or browse'}</b><small>Standalone APK · up to 256 MiB</small><input type="file" accept=".apk" disabled={busy} onChange={e=>{upload(e.target.files?.[0]);e.target.value=''}}/></label>
+ {build&&<div className="digest">{summary}<small>SHA-256 · {build.Digest}</small><small>Temporary upload expires after 15 minutes.</small>
+ <button disabled={busy} onClick={async()=>{wait(true);try{await api('/api/plans',{Action:'retain',Token:build.Token});setBuild(undefined);notify('Saved to Fleet plans. Nothing installed.')}catch(e){notify((e as Error).message)}finally{wait(false)}}}>Save to APK library</button></div>}</>:mode==='config'?<label>Saved configuration<select value={index} onChange={e=>setIndex(e.target.value)}><option value="">Select a backup</option>{items.map((c,i)=><option key={i} value={i}>{c.app} / {c.name}</option>)}</select></label>:<>
+ <p>{mode==='audit'?'Read installed package versions without installing apps.':'Install the selected catalog apps and dependencies. This does not remove other apps.'}</p>
+ <div className="buttonrow"><button onClick={()=>selectApps(catalog.filter(a=>a.defaultInstall).map(a=>a.id))}>Catalog defaults</button>{!!state.desiredApps?.length&&<button onClick={()=>selectApps(catalog.filter(a=>state.desiredApps?.includes(a.id)).map(a=>a.id))}>Fleet baseline</button>}<button onClick={()=>selectApps([])}>Clear apps</button></div>
+ {catalog.map(a=><label className="check" key={a.id}><input type="checkbox" checked={apps.includes(a.id)} onChange={()=>selectApps(flip(apps,a.id))}/>{a.name}</label>)}</>}
+ <hr/><button className="primary" disabled={!ready||busy} onClick={()=>show(true)}>Review deployment · {targets.length}</button>
+ </div></section>}</>
+}
+
+type FleetJob={Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
+type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[]}
+type MeshCheck={Scoped?:boolean;Clock?:boolean;Watching:boolean;Version:number;Shared?:boolean;Streams?:number;Activity?:string;Checks:Record<string,{At:string;Version:number}>|null}
+const toggleId=(items:string[],id:string)=>items.includes(id)?items.filter(x=>x!==id):[...items,id]
+function Plans({state,selected,notify,initial}:{state:AppState;selected:string;initial:string[];notify:(msg:string)=>void}){
+ const [data,set]=useState<Ledger>({Profiles:{},Builds:{},Jobs:[]})
+ const [title,name]=useState(''),[apps,edit]=useState<string[]>([])
+ const [profile,choose]=useState(''),[digest,build]=useState('')
+ const [ids,pick]=useState<string[]>(initial.length?initial:selected?[selected]:[])
+ const [mode,action]=useState('audit'),[start,schedule]=useState(''),[hours,duration]=useState(4)
+ const [persist,keep]=useState(true)
+ const player=mode==='apk'&&data.Builds[digest]?.Package==='tv.vanilla.live'
+ const independent=player&&persist
+ const [guard,protect]=useState(true),[pilot,stage]=useState(true)
+ const [custom,override]=useState<Record<string,string[]>>({})
+ const [busy,wait]=useState(false),[error,fail]=useState('')
+ const [status,check]=useState<Record<string,MeshCheck>>({})
+ const [tab,selectPage]=useState(()=>planPages[location.hash]||'Schedule')
+ function view(next:string){location.hash=Object.keys(planPages).find(k=>planPages[k]===next)||'plans';selectPage(next)}
+ useEffect(()=>{const sync=()=>{show(false);selectPage(planPages[location.hash]||'Schedule')};window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync)},[])
+ const [review,show]=useState(false)
+ const all=state.catalog.filter(a=>a.enabled),base=data.Profiles[profile]||[]
+ const [first,chooseFirst]=useState(initial[0]||selected)
+ const boxes=state.boxes.filter(b=>ids.includes(b.id)).sort((a,b)=>Number(b.id===first)-Number(a.id===first))
+ const names=(list:string[])=>list.map(id=>all.find(a=>a.id===id)?.name||id).join(', ')
+ const groups=[...new Set(state.boxes.map(b=>b.group||'Ungrouped'))]
+ const ready=boxes.length>0&&boxes.every(b=>b.serial&&(mode==='apk'||(custom[b.id]||base).length))&&(mode==='apk'?!!data.Builds[digest]:!!base.length)
+ const date=(v:string)=>new Date(v).toLocaleString()
+ const load=async()=>{try{set(await api<Ledger>('/api/plans'));fail('')}catch(e){fail((e as Error).message)}}
+ useEffect(()=>{load();const timer=setInterval(()=>{if(!document.hidden&&tab==='History')load()},6000);return()=>clearInterval(timer)},[tab])
+ async function post(payload:object){
+  if(busy)return;wait(true)
+  try{await api('/api/plans',payload);await load();return true}catch(e){fail((e as Error).message);return false}finally{wait(false)}
+ }
+ async function submit(){
+  const at=start?new Date(start):new Date()
+  if(isNaN(+at)||+at<Date.now()-60000){fail('Choose a future start or leave it blank for now.');return}
+  if(await post({Action:'queue',Independent:independent,Revision:state.updatedAt,Title:profile,Boxes:boxes.map(b=>b.id),Mode:mode,Apps:base,Overrides:custom,Digest:mode==='apk'?digest:'',Guard:independent||(mode!=='audit'&&guard),Canary:pilot&&boxes.length>1&&mode!=='audit',Start:at.toISOString(),Until:new Date(+at+hours*3600000).toISOString()})){
+   show(false);view('History');notify('Job saved')
+  }
+ }
+ function checklist(list:string[],save:(next:string[])=>void){
+  return <div className="checklist">{all.map(a=><label className="check" key={a.id}><input type="checkbox" checked={list.includes(a.id)} onChange={()=>save(toggleId(list,a.id))}/>{a.name}</label>)}</div>
+ }
+ return <div className="plans">
+ <section className="hero"><div><h1>Fleet plans</h1><p>Save a baseline, check for drift, then roll out to selected rooms.</p></div></section>
+ <div className="buttonrow">{['Schedule','Profiles','APK library','History','TV sync'].map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{show(false);view(k);fail('')}}>{k}</button>)}</div>
+ {error&&<div className="error" role="alert">{error}</div>}
+ {tab==='Profiles'&&<section className="grid two">
+ <div className="card"><h2>Golden app profile</h2><p>Reuse an app selection on a replacement TV or across a group. Saving never changes a TV.</p>
+ <label>Profile name<input value={title} onChange={e=>name(e.target.value)} placeholder="Standard TV"/></label>
+ <div className="buttonrow"><button onClick={()=>edit(all.filter(a=>a.defaultInstall).map(a=>a.id))}>Use defaults</button><button onClick={()=>edit([])}>Clear</button></div>
+ {checklist(apps,edit)}
+ <button className="primary" disabled={busy||!title.trim()||!apps.length} onClick={async()=>{if(Object.prototype.hasOwnProperty.call(data.Profiles,title.trim())&&!confirm('Replace the existing profile? Scheduled jobs keep their saved selection.'))return;if(await post({Action:'profile',Title:title,Apps:apps})){choose(title.trim());override({});notify('Profile saved')}}}>Save profile</button></div>
+ <div className="card"><h2>Saved profiles</h2>{!Object.keys(data.Profiles).length&&<p>No profiles yet.</p>}{Object.entries(data.Profiles).map(([key,list])=><div className="target" key={key}><b>{key}</b><p>{names(list)}</p><div className="buttonrow"><button onClick={()=>{name(key);edit(list)}}>Edit</button><button onClick={()=>{choose(key);override({});action('audit');view('Schedule')}}>Check drift</button><button className="danger" onClick={()=>confirm('Delete this profile?')&&post({Action:'remove-profile',Title:key})}>Delete</button></div></div>)}</div></section>}
+ {tab==='APK library'&&<section className="card"><h2>Saved builds</h2><p>In Deploy, drop a trusted APK and choose Save to APK library. A saved file is not installed until a job runs.</p>
+ {Object.values(data.Builds).map(b=><div key={b.Digest} className="target"><b>{b.Package} · {b.Version}</b><small>SHA-256 · {b.Digest}</small><div className="buttonrow"><button onClick={()=>{build(b.Digest);action('apk');view('Schedule')}}>Schedule build</button><button className="danger" onClick={()=>confirm('Delete this saved APK?')&&post({Action:'remove-build',Digest:b.Digest})}>Delete</button></div></div>)}</section>}
+ {tab==='Schedule'&&!review&&<section className="grid two">
+ <div className="card"><h2>Boxes &amp; exceptions</h2><p>{boxes.length} selected. Open a room to customize its apps for this run.</p>
+ <div className="buttonrow"><button onClick={()=>pick(state.boxes.map(b=>b.id))}>All boxes</button>{groups.map(g=><button key={g} onClick={()=>pick(state.boxes.filter(b=>(b.group||'Ungrouped')===g).map(b=>b.id))}>{g}</button>)}<button onClick={()=>pick([])}>Clear</button></div>
+ {!state.boxes.length&&<p>Connect a box in Fleet first.</p>}
+ {state.boxes.map(b=><div key={b.id} className="target"><label className="check"><input type="checkbox" checked={ids.includes(b.id)} onChange={()=>pick(toggleId(ids,b.id))}/><span>{b.name||b.id}<small>{b.id} · {b.serial?b.model||'Saved TV':'Reconnect to save serial'}</small></span></label>
+ {mode!=='apk'&&!!base.length&&ids.includes(b.id)&&<details><summary>{custom[b.id]?'Custom app selection':'Use profile or customize'}</summary>{checklist(custom[b.id]||base,next=>override({...custom,[b.id]:next}))}<button onClick={()=>{const n={...custom};delete n[b.id];override(n)}}>Reset to profile</button></details>}</div>)}
+ </div><div className="card"><h2>Maintenance window</h2>
+ <label>Task<select value={mode} onChange={e=>action(e.target.value)}><option value="audit">Check installed apps</option><option value="apps">Install profile</option><option value="apk">Install saved APK</option></select></label>
+ {mode==='apk'?<label>Build<select value={digest} onChange={e=>build(e.target.value)}><option value="">Choose saved build</option>{Object.values(data.Builds).map(b=><option value={b.Digest} key={b.Digest}>{b.Package} · {b.Version} · {b.Digest.slice(0,8)}</option>)}</select></label>:<label>Profile<select value={profile} onChange={e=>{choose(e.target.value);override({})}}><option value="">Choose saved profile</option>{Object.keys(data.Profiles).map(k=><option key={k}>{k}</option>)}</select></label>}
+ {mode!=='apk'&&!base.length&&<button onClick={()=>view('Profiles')}>Create a profile</button>}
+ <label>Start in your local time · blank for now<input type="datetime-local" value={start} onChange={e=>schedule(e.target.value)}/></label>
+ {player&&<label className="check"><input type="checkbox" checked={persist} onChange={e=>keep(e.target.checked)}/>Independent update queue · keep retrying each room until updated or cancelled</label>}
+ {!independent&&<label>Retry window<select value={hours} onChange={e=>duration(+e.target.value)}>{[1,2,4,8,12,24,48,72].map(n=><option value={n} key={n}>{n} hours</option>)}</select></label>}
+ {mode!=='audit'&&<><label className="check"><input type="checkbox" disabled={independent} checked={independent||guard} onChange={e=>protect(e.target.checked)}/>Wait for confirmed idle ChanMesh playback</label>
+ {pilot&&boxes.length>1&&<label>First TV to verify<select value={boxes[0].id} onChange={e=>chooseFirst(e.target.value)}>{boxes.map(b=><option value={b.id} key={b.id}>{b.name||b.id}</option>)}</select></label>}
+ <label className="check"><input type="checkbox" checked={pilot} onChange={e=>stage(e.target.checked)}/>Pause after first box for approval</label></>}
+ <p>{independent?'Each TV waits for its own idle signal. Offline rooms retry automatically. A failed update pauses only that room after the pilot.':'Offline boxes retry every 15 minutes until the window closes. A hard failure stops the job.'}</p>
+ <button className="primary" disabled={!ready||busy} onClick={()=>show(true)}>Review plan</button></div></section>}
+ {tab==='Schedule'&&review&&<div className="card narrow"><h2>{mode==='audit'?'Check apps':mode==='apk'?'Install saved APK':'Install app profile'}</h2>
+ <p>{start?date(start):'As soon as available'} · {independent?'No expiry':hours+' hours'} · {boxes.length} targets</p>
+ {mode==='apk'&&<p>{data.Builds[digest]?.Package} · {data.Builds[digest]?.Version}<small>{digest}</small></p>}
+ {mode!=='audit'&&<div className="warning">{independent?'Checks each room separately. TumbleTV must be closed. Low storage may trigger one Android cache trim on Home. No app data is cleared.':guard?'Active or unknown ChanMesh playback delays installation. Other apps are not monitored.':'No playback check. Playback may be interrupted.'} {boxes.length>1&&pilot?'Confirm before continuing after the first box.':'Continues without another approval.'} {mode==='apps'&&'Catalog releases resolve at run time and may include dependencies and permission grants.'}</div>}
+ {boxes.map((b,i)=><p key={b.id}>{i+1}. {b.name||b.id} · {b.id}<small>{mode!=='apk'&&names(custom[b.id]||base)}</small></p>)}
+ <div className="buttonrow"><button onClick={()=>show(false)}>Back</button><button disabled={!ready||busy} className="primary" onClick={submit}>Confirm and queue</button></div></div>}
+ {tab==='History'&&<><p>Scheduled runs persist across restarts. Immediate jobs appear in Operations.</p>
+ {!data.Jobs.length&&<div className="card">No scheduled jobs yet.</div>}
+ {data.Jobs.map(j=><div key={j.ID} className="card job"><div className="cardhead"><h2>{j.Title} · {j.Mode}</h2><span className={'status '+j.Status}>{j.Status}</span></div>
+ <small>{date(j.Start)} · {j.Independent?'Independent queue · no expiry':'Until '+date(j.Until)}</small>
+ {j.Targets.map(t=><div key={t.ID} className="target"><b>{state.boxes.find(b=>b.id===t.ID)?.name||t.ID}</b> · {t.State} · {t.Attempts} attempts<small>{t.Note}{t.State==='waiting'&&j.Status==='queued'?' · eligible '+date(t.Next):''}</small></div>)}
+ <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>confirm('First TV verified? Continue to the remaining targets?')&&post({Action:'approve',ID:j.ID})}>Approve remaining boxes</button>}
+ {['queued','review'].includes(j.Status)&&<button className="danger" disabled={busy} onClick={()=>confirm('Cancel remaining work? Completed installs stay in place.')&&post({Action:'cancel',ID:j.ID})}>Cancel remaining</button>}</div></div>)}</>}
+ {tab==='TV sync'&&<section className="card"><div className="cardhead"><h2>ChanMesh requests</h2><button onClick={async()=>{try{check(await api('/api/plans/status'));fail('')}catch(e){check({});fail((e as Error).message)}}}>Check status</button></div>
+ <p>Per login since ChanMesh restarted. A request does not prove a guide appeared on screen. Shared mappings combine TVs.</p>
+ {state.boxes.map(b=>{const s=status[b.id];return <div className="target" key={b.id}><b>{b.name||b.id}</b> · {s?'v'+s.Version+' · '+(s.Shared?(s.Watching?'Shared account busy':'Shared account idle'):s.Watching?'Playback active':'Idle'):'Unknown'}<small>{!s?'Not confirmed':s.Shared?'Shared login · room unknown':'Individual login'}</small>{Object.entries(s?.Checks||{}).map(([k,v])=><p key={k}>{k} · v{v.Version} · {date(v.At)} {v.Version!==s.Version?' · refresh needed':''}</p>)}</div>})}</section>}
+ </div>
+}
+
+function Overview({state,details,open,refreshFleet,reload}:{state:AppState;details:Record<string,FleetDetails>;open:(t:Tab,ids:string[])=>void;refreshFleet:()=>Promise<void>;reload:()=>Promise<void>}){
+ const [mesh,setMesh]=useState<Record<string,MeshCheck>>({}),[jobs,setJobs]=useState<FleetJob[]>([])
+ const [at,stamp]=useState(0),[pending,wait]=useState(false),[scan,checking]=useState(false)
+ const [error,fail]=useState(''),[scanError,scanFail]=useState(''),[search,query]=useState(''),[group,filter]=useState(''),[focus,setFocus]=useState('all')
+ const [chosen,pick]=useState<string[]>([]),[expanded,expand]=useState(''),[evidence,show]=useState(false)
+ const seq=useRef(0)
+ const load=useCallback(async()=>{
+  const n=++seq.current;wait(true)
+  const [m,j]=await Promise.allSettled([api<Record<string,MeshCheck>>('/api/plans/status'),api<Ledger>('/api/plans')])
+  if(seq.current!==n)return
+  setMesh(m.status==='fulfilled'?m.value:{})
+  setJobs(j.status==='fulfilled'?j.value.Jobs||[]:[])
+  fail([m.status==='rejected'?'ChanMesh status unavailable. Playback is unknown.':'',j.status==='rejected'?'Deployment history unavailable.':''].filter(Boolean).join(' '))
+  stamp(Date.now());wait(false)
+ },[])
+ useEffect(()=>{load();const tick=setInterval(()=>{if(!document.hidden)load()},30000);return()=>{seq.current++;clearInterval(tick)}},[load])
+ const groups=Array.from(new Set(state.boxes.map(b=>b.group||'Ungrouped')))
+ const age=(t:number)=>!t?'Not checked':Date.now()-t<60000?'Just now':Date.now()-t<3600000?Math.floor((Date.now()-t)/60000)+' min ago':new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+ const rows=state.boxes.map(b=>{
+  const m=mesh[b.id],d=details[b.id]||details[b.address],p=m?.Checks?.Playlist,g=m?.Checks?.Guide
+  const current=!!m&&!m.Shared&&p?.Version===m.Version&&g?.Version===m.Version
+  const issue=!b.serial?'Inspect device':d&&!d.online?'Check connection':d?.online&&d.freeMiB!=null&&d.freeMiB>=0&&d.freeMiB<512?'Low storage':!m?'Check mapping':m.Shared?'':!current?'Awaiting requests':''
+  return {b,m,d,p,g,current,issue,name:b.name||b.model||b.id}
+ }).filter(({b,name})=>(!group||(b.group||'Ungrouped')===group)&&[name,b.model,b.group].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+ const tabs=[['all','Devices',Monitor],['watch','Playing',Radio],['current','Guide + playlist',CheckCircle2],['attention','Needs review',TriangleAlert]] as const
+ const matches=(r:typeof rows[number],key:string)=>key==='all'||(key==='watch'?r.m?.Watching&&!r.m.Shared:key==='current'?r.current:!!r.issue)
+ const sharedBusy=rows.some(r=>r.m?.Shared&&r.m.Watching)
+ const origin=meshOrigin(state.chanmesh?.url)
+ const visible=rows.filter(r=>matches(r,focus))
+ const ids=chosen.filter(id=>state.boxes.some(b=>b.id===id))
+ const allVisible=visible.length>0&&visible.every(r=>ids.includes(r.b.id))
+ const queued=jobs.filter(j=>['review','queued','running'].includes(j.Status))
+ return <div className="overview">
+ <header className="ovhead"><div><h1>Fleet overview</h1><p className="ovtime"><Clock3 size={14}/>{at?'Status checked '+new Date(at).toLocaleTimeString():'Reading fleet status'} · every 30s</p></div>
+ <div className="buttonrow"><button disabled={pending} onClick={()=>{reload();load()}}><RefreshCw size={16}/>Refresh</button>
+ <button className="primary" onClick={()=>open('plans',ids)}><CalendarClock size={16}/>Plan rollout{ids.length?' ('+ids.length+')':''}</button></div></header>
+ {(error||scanError)&&<div className="warning" role="status">{error} {scanError} {error.includes('ChanMesh')&&<button onClick={()=>open('integrations',[])}>Check integration</button>}</div>}
+ <section className="ovnumbers">{tabs.map(([key,label,Icon])=><button key={key} aria-pressed={focus===key} onClick={()=>setFocus(focus===key?'all':key)}>
+ <span><Icon size={17}/>{label}</span><b>{(key==='watch'||key==='current')&&rows.length&&!rows.some(r=>r.m)?'N/A':rows.filter(r=>matches(r,key)).length}</b>
+ <small>{key==='all'?groups.length+' room groups':key==='watch'?'Individual logins':key==='current'?'Both requested':'Setup or sync'}</small></button>)}</section>
+ {sharedBusy&&<div className="ovinfo">A shared login is playing. Its TVs are excluded from the Playing count because ChanMesh cannot identify the room.</div>}
+ <nav className="suite-actions" aria-label="Connected tools">
+ {origin&&<><a href={origin+'/#devices'} referrerPolicy="no-referrer"><Monitor size={15}/>Users &amp; devices</a><a href={origin+'/studio.html'} referrerPolicy="no-referrer"><Boxes size={15}/>Guide Studio</a></>}
+ <a href="#plans/history"><History size={15}/>Update history</a><a href="#family"><ShieldCheck size={15}/>Friends &amp; Family</a></nav>
+ <section className="ovlist">
+ <div className="ovtoolbar"><label className="ovsearch"><Search size={16}/><input aria-label="Search rooms" placeholder="Search rooms or models" value={search} onChange={e=>query(e.target.value)}/></label>
+ <select aria-label="Room group" value={group} onChange={e=>filter(e.target.value)}><option value="">All groups</option>{groups.map(g=><option key={g}>{g}</option>)}</select>
+ {(group||search||focus!=='all')&&<button onClick={()=>{filter('');query('');setFocus('all')}}>Reset</button>}
+ <button disabled={scan||!state.boxes.length} onClick={async()=>{checking(true);scanFail('');try{await refreshFleet()}catch{scanFail('TV check failed. Verify pairing and network access.')}finally{checking(false)}}}><Activity size={16}/>{scan?'Checking…':'Check TVs'}</button>
+ <button title="Status sources" aria-label="Status sources" aria-expanded={evidence} onClick={()=>show(!evidence)}><Info size={16}/></button></div>
+ {evidence&&<div className="ovinfo">{Object.values(mesh).some(m=>m.Scoped)?'Read-only room logins':'ChanMesh account activity'} · Playlist and guide requests. A request confirms delivery, not on-screen rendering. Check TVs reads device details separately. Shared logins cannot identify a specific viewer. Last attempt: {fmtTime(at)}.</div>}
+ {ids.length>0&&<div className="ovselection"><b>{ids.length} selected</b><span>{ids.length-visible.filter(r=>ids.includes(r.b.id)).length} outside view</span><button onClick={()=>pick([])}>Clear</button><button onClick={()=>open('deploy',ids)}>Review deployment</button></div>}
+ <div className="ovrow ovlabels"><input type="checkbox" aria-label="Select visible rooms" checked={allVisible} disabled={!visible.length} onChange={()=>pick(allVisible?ids.filter(id=>!visible.some(r=>r.b.id===id)):Array.from(new Set([...ids,...visible.map(r=>r.b.id)])))}/><span>Room / device</span><span>TV connection</span><span>Playback</span><span>Guide edition</span><span>Review</span><span/></div>
+ {!visible.length&&<div className="ovinfo">{state.boxes.length?'No rooms match these filters.':<button onClick={()=>open('fleet',[])}>Add your first TV</button>}</div>}
+ {visible.map(({b,d,m,p,g,current,issue,name})=><article key={b.id}>
+ <div className="ovrow"><input type="checkbox" aria-label={'Select '+name} checked={ids.includes(b.id)} onChange={()=>pick(toggleId(ids,b.id))}/>
+ <button className="ovroom" aria-expanded={expanded===b.id} onClick={()=>expand(expanded===b.id?'':b.id)}><Monitor size={19}/><span>{name}<small>{b.group||'Ungrouped'} · {b.model||'Model unknown'}</small></span></button>
+ <span><i className={'ovdot '+(d?d.online?'good':'bad':'')}/>{d?d.online?'Online':'Offline':'Unknown'}<small>{age(d?.checkedAt||0)}</small>{d?.online&&<small>{d.playerBuild?'TumbleTV '+d.playerBuild:'Build unknown'}</small>}</span>
+ <span className={m?.Watching?'ovplay':''}>{!m?'Unknown':m.Shared?'Shared':m.Watching?'Playing':'Idle'}<small>{m?.Clock&&!m.Shared?'Adjusted guide':m?.Activity||(m?.Shared?(m.Watching?'Account busy':'Account idle'):'ChanMesh')}</small></span>
+ <span>{m?m.Version?'Edition '+m.Version:'Standard':'Not linked'}<small>{current?'Both requested':m?.Shared?'Shared activity':'Unconfirmed'}</small></span>
+ <span className={issue?'ovwarn':m?.Shared?'':'ovplay'}>{issue||(m?.Shared?'Shared login':'No flags')}</span>
+ <button className="ghost" aria-label={'Details for '+name} onClick={()=>expand(expanded===b.id?'':b.id)}><ChevronRight size={16} style={{transform:expanded===b.id?'rotate(90deg)':''}}/></button></div>
+ {expanded===b.id&&<div className="ovdetail"><div>Playlist requested<small>{p?fmtTime(Date.parse(p.At)):'No receipt'}</small></div><div>Guide requested<small>{g?fmtTime(Date.parse(g.At)):'No receipt'}</small></div><div>System<small>{[b.android&&'Android '+b.android,d?.wifiSignal,d?.storage,d?.foreground].filter(Boolean).join(' · ')||'Check TVs for details'}</small></div>
+ <div className="buttonrow"><button onClick={()=>open('fleet',[b.id])}><SlidersHorizontal size={15}/>TV controls</button><button onClick={()=>open('plans',[b.id])}>Plan update</button></div></div>}</article>)}
+ </section>
+ <section className="ovjobs"><div><h2>Maintenance queue</h2><p>{queued.length?queued.length+' open plans':'No pending plans reported'}</p></div><button onClick={()=>open('plans',ids)}>Fleet plans <ChevronRight size={15}/></button></section>
+ {queued.map(j=><div className="ovinfo" key={j.ID}>{j.Title||j.Mode} · {j.Status} · {j.Targets.filter(t=>t.State==='done').length}/{j.Targets.length} finished · {fmtTime(Date.parse(j.Start))}</div>)}
+ </div>
+}
+
 function OperationsPage({ operations }: { operations: Operation[] }) {
   const [open, setOpen] = useState(operations[0]?.id || '');
   const logRef = useRef<HTMLPreElement>(null);
@@ -664,7 +1033,9 @@ function OperationsPage({ operations }: { operations: Operation[] }) {
     <section className="hero compact"><div><h1>Operations</h1><p>Every long-running fleet action is auditable here while it runs.</p></div></section>
     <section className="grid opsgrid">
       <div className="card oplist">{operations.map(op => <button key={op.id} className={cx('oprow', current?.id === op.id && 'selected')} onClick={() => setOpen(op.id)}><b>{op.kind}</b><span className={cx('status', op.status)}>{op.status}</span><small>{fmtTime(op.createdAt)}</small></button>)}{!operations.length && <p className="muted">No operations yet.</p>}</div>
-      <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}<pre ref={logRef}>{current.logs.join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
+      <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}
+        {current.kind.startsWith('fleet-')&&<div aria-live="polite">{(current.logs||[]).filter(l=>/^(DONE|FAILED|SKIPPED) · /.test(l)).map((line,i)=>{const [status,...rest]=line.split(' · ');return <div key={i} className="target"><span className={'status '+(status==='SKIPPED'?'warning':status.toLowerCase())}>{status}</span> {rest.join(' · ')}</div>})}</div>}
+        <pre ref={logRef}>{(current.logs||[]).join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
     </section>
   </>;
 }

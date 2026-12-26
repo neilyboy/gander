@@ -31,6 +31,7 @@ type BoxRecord struct {
 }
 
 type CatalogApp struct {
+	HomeTile        bool     `json:"homeTile,omitempty"`
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	Kind            string   `json:"kind"`
@@ -93,16 +94,17 @@ type AppState struct {
 
 func seedCatalog() []CatalogApp {
 	return []CatalogApp{
+		{ID: "cannoli", Name: "Cannoli", Kind: "games", Repo: "CannoliHQ/cannoli", PackageName: "dev.cannoli.scorza", AssetMatch: "cannoli-", License: "GPL-3.0", Enabled: true, Notes: "Optional game frontend. Android 9+, ARM, 1.5 GiB free. Pair your controller and select a game folder on TV. No games included."},
 		{ID: "qlauncher", Name: "QLauncher", Kind: "launcher", Repo: "cygnusx-1-org/qlauncher", PackageName: "org.cygnusx1.qlauncher", License: "GPL-3.0", Enabled: true, SetupAutomation: "qlauncher", Notes: "Validated safe Home override path; accessibility service avoids disabling stock setup/Home packages."},
 		{ID: "ltvlauncher", Name: "LTvLauncher", Kind: "launcher", Repo: "leanbitlab-org/LtvLauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "Minimal privacy-focused FLauncher fork with architecture-specific and universal APKs."},
 		{ID: "arclauncher", Name: "Arc Launcher", Kind: "launcher", Repo: "meddouribadis/arclauncher", AssetMatch: "universal", License: "GPL-3.0", Enabled: true, Notes: "LTvLauncher fork with a modern grid, video/slideshow wallpapers, and OLED screensaver care."},
 		{ID: "lounge", Name: "Lounge", Kind: "launcher", Repo: "Gingerbreadfork/lounge", License: "MIT", Enabled: true, Notes: "Newer FOSS Android TV home screen focused on continue-watching, plugins, and local control."},
 		{ID: "tumbletv", Name: "TumbleTV", Kind: "iptv", Repo: "neilyboy/tumbletv", PackageName: "tv.vanilla.live", License: "MIT", Enabled: true, DefaultInstall: true, ReplaceMismatch: true, ConfigProtocol: "tumbletv-config", ConfigActivity: "tv.vanilla.live/.MainActivity", Notes: "Your own player; signed public releases are published by GitHub automation."},
-		{ID: "silo", Name: "Silo TV", Kind: "media", Repo: "Silo-Server/silo-android", PackageName: "org.siloserver.silo", AssetMatch: "tv", License: "AGPL-3.0", Enabled: true, DefaultInstall: true, Prerelease: true, Notes: "Native Android TV client for a self-hosted Silo media server; tracks the current public tester build because stable releases lag behind it."},
+		{ID: "silo", Name: "Silo TV", Kind: "media", Repo: "Silo-Server/silo-android", PackageName: "org.siloserver.silo", AssetMatch: "tv", License: "AGPL-3.0", Enabled: true, Prerelease: true, Notes: "Native Android TV client for a self-hosted Silo media server; tracks the current public tester build because stable releases lag behind it."},
 		{ID: "electriceel", Name: "Electric Eel", Kind: "media", Repo: "cygnusx-1-org/electriceel", PackageName: "org.cygnusx1.electriceel.stable", License: "MIT", Enabled: true, DefaultInstall: true, Notes: "Ad-free YouTube client for Android TV, forked from SmartTube."},
 		{ID: "owntv", Name: "OwnTV", Kind: "iptv", Repo: "ahXN00/OwnTV", PackageName: "tv.own.owntv", License: "GPL-3.0", Enabled: true, Notes: "Native Android TV IPTV player with Xtream, M3U, Stalker, EPG, catch-up, ExoPlayer, and mpv."},
 		{ID: "opentv", Name: "OpenTV", Kind: "iptv", Repo: "opentvproject/opentv", PackageName: "app.opentv", License: "GPL-3.0", Enabled: true, Notes: "Free open-source IPTV player for TV, Fire TV, phones, and tablets."},
-		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", License: "GPL-3.0", Enabled: true, Notes: "Free TiviMate-style alternative; evaluate before making it a fleet default."},
+		{ID: "tiviate", Name: "Tiviate", Kind: "iptv", Repo: "Amitk2108/tiviate", PackageName: "app.tiviate", License: "GPL-3.0", Enabled: true, AssetMatch: "Tiviate-", Notes: "Family setup player. Recipients add their own playlists on the TV or by phone. No automatic ChanMesh setup."},
 		{ID: "tellybox", Name: "Tellybox", Kind: "iptv", Repo: "Jonesyj83/tellybox", License: "Apache-2.0", Enabled: true, Notes: "Small FOSS Android TV IPTV player candidate with M3U/Xtream, XMLTV, recording, and multiview."},
 		{ID: "jellyfin", Name: "Jellyfin for Android TV", Kind: "media", Repo: "jellyfin/jellyfin-androidtv", PackageName: "org.jellyfin.androidtv", License: "GPL-2.0", Enabled: true, Notes: "Official open-source Jellyfin Android TV client."},
 		{ID: "tv-file-picker", Name: "TV File Picker", Kind: "utility", Repo: "mcalago/tv-file-picker", PackageName: "com.mcanalagoz.tvpicker", License: "GPL-3.0", Enabled: true, Notes: "Useful on boxes whose stock DocumentsUI/file picker is missing or broken."},
@@ -146,6 +148,14 @@ func mergeCatalogSeeds(in []CatalogApp) []CatalogApp {
 	out := make([]CatalogApp, 0, len(in)+len(seedCatalog()))
 	for _, app := range in {
 		app.ID = cleanID(app.ID)
+		if app.ID == "tiviate" && app.Repo == "Amitk2108/tiviate" && app.DirectURL == "" {
+			if app.PackageName == "" {
+				app.PackageName = "app.tiviate"
+			}
+			if app.AssetMatch == "" {
+				app.AssetMatch = "Tiviate-"
+			}
+		}
 		if app.ID == "opentv" && app.PackageName == "org.cygnusx1.electriceel.stable" && app.Repo == "opentvproject/opentv" && app.DirectURL == "" {
 			app.PackageName = "app.opentv"
 		}
@@ -179,6 +189,11 @@ func normalizeState(s AppState) AppState {
 		s.Boxes[i].Serial = normalizedSerial(s.Boxes[i].Serial)
 	}
 	s.Catalog = mergeCatalogSeeds(s.Catalog)
+	for i := range s.Catalog {
+		if s.Catalog[i].ID == "silo" {
+			s.Catalog[i].DefaultInstall = false
+		}
+	}
 	if s.StateVersion < 2 {
 		for i, app := range s.Catalog {
 			if app.ID == "tumbletv" && app.ConfigProtocol == "" && app.ConfigActivity == "" {
@@ -387,6 +402,13 @@ func upsertBox(rec BoxRecord) error {
 			rec.ID = rec.Address
 		}
 		rec.Serial = normalizedSerial(rec.Serial)
+		book, err := readBook()
+		if err != nil {
+			return err
+		}
+		if _, ok := book.Devices[recipientKey(rec.Serial)]; ok || (len(book.Devices) > 0 && rec.Serial == "") {
+			return fmt.Errorf("verified household identity required; recipient TVs cannot join the fleet")
+		}
 		for _, existing := range s.Boxes {
 			exactTarget := (rec.ID != "" && (existing.ID == rec.ID || existing.Address == rec.ID)) ||
 				(rec.Address != "" && (existing.Address == rec.Address || existing.ID == rec.Address))

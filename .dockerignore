@@ -3,3 +3,11 @@ web/node_modules
 web/dist
 *.log
 .gander
+**/*.apk
+data
+**/*.key
+.env*
+**/state.json
+**/auth.json
+**/*ledger.json*
+library

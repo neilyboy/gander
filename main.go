@@ -29,6 +29,8 @@ func main() {
 	port := flag.Int("port", 8780, "port to listen on")
 	flag.StringVar(&dataDir, "data", os.Getenv("GANDER_DATA"), "folder for state, adb, downloads, backups, and config artifacts")
 	resetPassword := flag.Bool("reset-password", false, "forget the console password")
+	checkMesh := flag.Bool("check-playback", false, "read-only ChanMesh connectivity and mapping check")
+	importPlayer := flag.String("import-player", "", "offline only: register an existing TumbleTV library APK by its SHA-256 digest")
 	flag.Parse()
 
 	if dataDir == "" {
@@ -40,6 +42,45 @@ func main() {
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		log.Fatal(err)
+	}
+	if *importPlayer != "" {
+		if !digestPattern.MatchString(*importPlayer) {
+			log.Fatal("invalid build digest")
+		}
+		b, err := inspectBuild(libraryPath(*importPlayer))
+		if err != nil || b.Package != "tv.vanilla.live" || b.Digest != *importPlayer {
+			log.Fatal("invalid player archive")
+		}
+		b.Token = ""
+		if err = editLedger(func(p *planState) error {
+			if _, exists := p.Builds[b.Digest]; !exists && len(p.Builds) >= 30 {
+				return fmt.Errorf("library full")
+			}
+			p.Builds[b.Digest] = b
+			return nil
+		}); err != nil {
+			log.Fatal("could not register build")
+		}
+		fmt.Println("Registered verified player build", b.Version)
+		return
+	}
+	if *checkMesh {
+		s := loadState()
+		rows := roomChecks(s)
+		active, mapped := 0, 0
+		for _, box := range s.Boxes {
+			if m, ok := rows[chanmeshUsernameForBox(box, s.ChanMesh)]; ok {
+				mapped++
+				if m.Watching {
+					active++
+				}
+			}
+		}
+		fmt.Printf("rooms=%d mapped=%d busy=%d\n", len(s.Boxes), mapped, active)
+		if mapped == 0 {
+			os.Exit(1)
+		}
+		return
 	}
 	if *resetPassword {
 		if err := os.Remove(filepath.Join(dataDir, "auth.json")); err != nil && !os.IsNotExist(err) {
@@ -68,7 +109,30 @@ func main() {
 	fmt.Println("Gander is running:")
 	fmt.Println("  " + url)
 	fmt.Println("State is saved in", dataDir)
-	log.Fatal(http.Serve(ln, guard.protect(mux)))
+	var handler http.Handler = mux
+	if os.Getenv("GANDER_PREVIEW") == "1" {
+		handler = previewOnly(mux)
+		fmt.Println("Preview: device actions and workers disabled")
+	} else {
+		go runPlanner()
+	}
+	log.Fatal(http.Serve(ln, guard.protect(handler)))
+}
+
+func previewOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Gander-Preview", "1")
+		path := r.URL.Path
+		if path == "/api/preview" {
+			writeJSON(w, true)
+			return
+		}
+		if strings.HasPrefix(path, "/api/") && path != "/api/auth" && path != "/api/auth/setup" && path != "/api/auth/login" && path != "/api/auth/logout" && path != "/api/plans" && !(r.Method == "GET" && (path == "/api/state" || path == "/api/operations" || path == "/api/configs" || path == "/api/bloat" || path == "/api/config-adapters")) {
+			authErr(w, 403, "Preview only: external connections and live actions are disabled.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func spaHandler(root fs.FS) http.Handler {

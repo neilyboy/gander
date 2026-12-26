@@ -3,9 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -146,45 +143,5 @@ func forceHome(a ADB, pkg string, do func(string, ...string) error, allowWiFiRes
 		enablePackage(a, setupwraith)
 		return fmt.Errorf("Android still resolves Home to %s instead of %s; stock Home was restored", resolvedHomePackage(a), pkg)
 	}
-	return nil
-}
-
-func installUploadedAPK(boxID, filename string, src io.Reader, log logger) error {
-	clean := filepath.Base(strings.ReplaceAll(filename, "\\", "/"))
-	if clean == "" || clean == "." || !strings.HasSuffix(strings.ToLower(clean), ".apk") {
-		return fmt.Errorf("choose an .apk file")
-	}
-	a, err := connect(boxID, func(m string) { log("  %s", m) })
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(dataDir, "uploaded-apks")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, fmt.Sprintf("%d-%s", time.Now().UnixNano(), clean))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(f, src)
-	closeErr := f.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	defer os.Remove(path)
-	pkg := apkPackageName(path)
-	log("==> Installing uploaded APK %s", clean)
-	if pkg != "" {
-		log("  package: %s", pkg)
-	}
-	out, err := a.run(10*time.Minute, "install", "-r", path)
-	if err != nil {
-		return fmt.Errorf("installing %s failed: %v\n%s", clean, err, strings.TrimSpace(out))
-	}
-	log("  + installed")
 	return nil
 }
