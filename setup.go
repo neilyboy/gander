@@ -53,19 +53,22 @@ type setupSilo struct {
 
 // savedSetup is what Gander remembers per box, keyed by a hash of its serial.
 type savedSetup struct {
-	Name      string            `json:"name"`
-	Address   string            `json:"address"`
-	Theme     *slateTheme       `json:"theme,omitempty"`
-	Tiles     []string          `json:"tiles,omitempty"`
-	Names     map[string]string `json:"names,omitempty"`
-	VPN       *setupVPN         `json:"vpn,omitempty"`
-	PeerID    string            `json:"peerId,omitempty"`
-	PeerName  string            `json:"peerName,omitempty"`
-	ChanMesh  *setupLiveTV      `json:"chanmesh,omitempty"`
-	SiloURL   string            `json:"siloUrl,omitempty"`
-	SiloUser  string            `json:"siloUser,omitempty"`
-	SiloPass  string            `json:"siloPass,omitempty"` // encrypted; never sent to the browser
-	UpdatedAt int64             `json:"updatedAt"`
+	Review      *finishReview     `json:"review,omitempty"`
+	SiloPending bool              `json:"siloPending,omitempty"`
+	Extras      []string          `json:"extras,omitempty"`
+	Name        string            `json:"name"`
+	Address     string            `json:"address"`
+	Theme       *slateTheme       `json:"theme,omitempty"`
+	Tiles       []string          `json:"tiles,omitempty"`
+	Names       map[string]string `json:"names,omitempty"`
+	VPN         *setupVPN         `json:"vpn,omitempty"`
+	PeerID      string            `json:"peerId,omitempty"`
+	PeerName    string            `json:"peerName,omitempty"`
+	ChanMesh    *setupLiveTV      `json:"chanmesh,omitempty"`
+	SiloURL     string            `json:"siloUrl,omitempty"`
+	SiloUser    string            `json:"siloUser,omitempty"`
+	SiloPass    string            `json:"siloPass,omitempty"` // encrypted; never sent to the browser
+	UpdatedAt   int64             `json:"updatedAt"`
 }
 
 var setupMu sync.Mutex
@@ -73,11 +76,20 @@ var setupMu sync.Mutex
 func setupsPath() string { return filepath.Join(dataDir, "setups.json") }
 
 func readSetups() map[string]savedSetup {
+	all, _ := loadSetups()
+	return all
+}
+
+func loadSetups() (map[string]savedSetup, error) {
 	out := map[string]savedSetup{}
-	if raw, err := os.ReadFile(setupsPath()); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	raw, err := os.ReadFile(setupsPath())
+	if os.IsNotExist(err) {
+		return out, nil
 	}
-	return out
+	if err != nil || json.Unmarshal(raw, &out) != nil || out == nil {
+		return nil, errors.New("saved setups unavailable; restore the local file before changing TVs")
+	}
+	return out, nil
 }
 
 func writeSetups(all map[string]savedSetup) error {
@@ -97,7 +109,10 @@ func setupKey(serial string) string { return recipientKey("setup:" + serial)[:24
 func updateSetup(serial string, fn func(*savedSetup)) error {
 	setupMu.Lock()
 	defer setupMu.Unlock()
-	all := readSetups()
+	all, err := loadSetups()
+	if err != nil {
+		return err
+	}
 	rec := all[setupKey(serial)]
 	fn(&rec)
 	rec.UpdatedAt = time.Now().UnixMilli()
@@ -319,6 +334,12 @@ func runSetup(r setupRequest, log logger) error {
 	if r.PlayerOnly != nil {
 		return updateScenePlayer(r.Address, *r.PlayerOnly, log)
 	}
+	setupMu.Lock()
+	_, readErr := loadSetups()
+	setupMu.Unlock()
+	if readErr != nil {
+		return readErr
+	}
 	if r.Cleanup && r.Theme == nil {
 		b, e := householdRecord(r.Address)
 		if e != nil {
@@ -419,7 +440,9 @@ func runSetup(r setupRequest, log logger) error {
 		name = info.NameOrFallback()
 	}
 	log("  + %s (%s, Android %s)", name, info.Model, info.Android)
-	_ = updateSetup(info.Serial, func(s *savedSetup) { s.Name, s.Address = name, info.Target })
+	if err := updateSetup(info.Serial, func(s *savedSetup) { s.Name, s.Address = name, info.Target }); err != nil {
+		return err
+	}
 	do := func(desc string, args ...string) error {
 		out, err := a.sh(args...)
 		if err != nil {
@@ -490,7 +513,9 @@ func runSetup(r setupRequest, log logger) error {
 		if err := setupTunnel(a, info, name, *r.VPN, r.Silo, log); err != nil {
 			fail("tunnel", err)
 		} else {
-			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.VPN; s.VPN = &v })
+			if err := updateSetup(info.Serial, func(s *savedSetup) { v := *r.VPN; s.VPN = &v }); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -499,7 +524,9 @@ func runSetup(r setupRequest, log logger) error {
 		if err := setupLivePlayer(a, info, *r.ChanMesh, r.Baseline, log); err != nil {
 			fail("live TV", err)
 		} else {
-			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
+			if err := updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v }); err != nil {
+				return err
+			}
 			if r.Theme == nil {
 				setupMu.Lock()
 				previous := readSetups()[setupKey(info.Serial)].Theme
@@ -516,7 +543,12 @@ func runSetup(r setupRequest, log logger) error {
 		if err := setupHome(a, *r.Theme, r.Tiles, r.Names, do, log); err != nil {
 			fail("home screen", err)
 		} else {
-			_ = updateSetup(info.Serial, func(s *savedSetup) { t := *r.Theme; s.Theme, s.Tiles, s.Names = &t, r.Tiles, r.Names })
+			if err := updateSetup(info.Serial, func(s *savedSetup) {
+				t := *r.Theme
+				s.Theme, s.Tiles, s.Names, s.Extras, s.Review = &t, r.Tiles, r.Names, r.Extras, nil
+			}); err != nil {
+				return err
+			}
 			if ok, _ := packageInstalledForUser(a, "tv.vanilla.live"); ok {
 				if !syncScene(a, *r.Theme, log) && r.Baseline != "" {
 					fail("scene", errors.New("player did not confirm matching scene"))
@@ -536,6 +568,18 @@ func runSetup(r setupRequest, log logger) error {
 	if len(problems) > 0 {
 		return warningErr("setup paused before restart: " + strings.Join(problems, "; "))
 	}
+	verifyHome := r.Baseline != "" && r.Theme != nil
+	before := 0
+	if verifyHome {
+		review := &finishReview{Tunnel: r.Reboot && r.VPN != nil, Silo: r.Silo != nil, Restart: r.Reboot}
+		if r.Reboot {
+			before = bootCount(a)
+			review.Before = before
+		}
+		if err := updateSetup(info.Serial, func(s *savedSetup) { s.Review = review }); err != nil {
+			return err
+		}
+	}
 	if r.Reboot {
 		log("==> Restarting the box")
 		time.Sleep(8 * time.Second)
@@ -548,6 +592,8 @@ func runSetup(r setupRequest, log logger) error {
 			fail("restart", err)
 		} else if adbDeviceSerial(a) != box.Serial {
 			return errors.New("verify TV identity after restart")
+		} else if before > 0 && bootCount(a) <= before {
+			return warningErr("restart not confirmed; use Verify saved Home after Android finishes starting")
 		} else if r.VPN != nil {
 			up := false
 			for i := 0; i < 20 && !up; i++ {
@@ -564,8 +610,11 @@ func runSetup(r setupRequest, log logger) error {
 	if len(problems) > 0 {
 		return warningErr(strings.Join(problems, "; "))
 	}
-	if r.Baseline != "" && r.Theme != nil {
+	if verifyHome {
 		if err := verifySetupHome(a, box, r, log); err != nil {
+			return err
+		}
+		if err := updateSetup(info.Serial, finishHomeReview); err != nil {
 			return err
 		}
 	}
@@ -578,10 +627,22 @@ func runSetup(r setupRequest, log logger) error {
 			setupMu.Lock()
 			previous := readSetups()[setupKey(info.Serial)].SiloURL
 			setupMu.Unlock()
-			if err := prepareSilo(a, *r.Silo, previous, log); err != nil {
+			pending := false
+			if err := prepareSilo(a, *r.Silo, previous, &pending, log); err != nil {
 				return err
 			}
-			return updateSetup(info.Serial, func(rec *savedSetup) { rec.SiloURL = r.Silo.URL })
+			if adbDeviceSerial(a) != info.Serial {
+				return errors.New("TV identity changed during Silo setup")
+			}
+			return updateSetup(info.Serial, func(rec *savedSetup) {
+				rec.SiloURL, rec.SiloPending = r.Silo.URL, pending
+				if rec.Review != nil {
+					rec.Review.Silo = false
+					if rec.Review.HomeChecked {
+						rec.Review = nil
+					}
+				}
+			})
 		}()
 		if err != nil {
 			fail("Silo", err)
@@ -819,18 +880,21 @@ func foregroundHome(a ADB) string {
 func revokeSetupTunnel(address string, log logger) error {
 	bench.Lock()
 	defer bench.Unlock()
-	setupMu.Lock()
-	all := readSetups()
-	setupMu.Unlock()
-	key := ""
-	for k, s := range all {
-		if s.Address == normalizeTarget(address) {
-			key = k
-		}
+	box, err := householdRecord(address)
+	if err != nil {
+		return err
 	}
-	if key == "" || all[key].PeerID == "" {
+	setupMu.Lock()
+	all, err := loadSetups()
+	setupMu.Unlock()
+	if err != nil {
+		return err
+	}
+	key := setupKey(box.Serial)
+	if all[key].PeerID == "" {
 		return errors.New("Gander has not created a tunnel for this box")
 	}
+	peerID := all[key].PeerID
 	wg, err := newWGEasy(loadState().VPN)
 	if err != nil {
 		return err
@@ -846,8 +910,16 @@ func revokeSetupTunnel(address string, log logger) error {
 		log("  the peer was already gone on the VPN manager")
 	}
 	setupMu.Lock()
-	all = readSetups()
+	all, err = loadSetups()
+	if err != nil {
+		setupMu.Unlock()
+		return err
+	}
 	rec := all[key]
+	if rec.PeerID != peerID {
+		setupMu.Unlock()
+		return errors.New("saved tunnel changed; review before removing it")
+	}
 	rec.PeerID, rec.PeerName, rec.VPN = "", "", nil
 	all[key] = rec
 	err = writeSetups(all)
@@ -855,7 +927,7 @@ func revokeSetupTunnel(address string, log logger) error {
 	if err != nil {
 		return err
 	}
-	if a, err := connect(address, func(string) {}); err == nil {
+	if a, err := connect(address, func(string) {}); err == nil && adbDeviceSerial(a) == box.Serial {
 		removeTunnel(a)
 		log("  + tunnel removed from the box")
 	} else {
@@ -865,6 +937,7 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	m.HandleFunc("POST /api/setup/finish-check", checkSavedHome)
 	registerPinCheck(m)
 	registerAudit(m)
 	registerTemplates(m)
@@ -875,8 +948,8 @@ func registerSetup(m *http.ServeMux) {
 			writeErr(w, errors.New("pick a saved box"))
 			return
 		}
-		box, ok := boxByID(normalizeTarget(req.Address))
-		if !ok || normalizedSerial(box.Serial) == "" {
+		box, lookupErr := householdRecord(req.Address)
+		if lookupErr != nil {
 			writeErr(w, errors.New("pick a verified box"))
 			return
 		}
@@ -895,17 +968,39 @@ func registerSetup(m *http.ServeMux) {
 			writeErr(w, errors.New("could not read Silo screen"))
 			return
 		}
-		writeJSON(w, map[string]string{"screen": siloScreen(nodes)})
+		screen := siloScreen(nodes)
+		if adbDeviceSerial(a) != box.Serial {
+			writeErr(w, errors.New("TV changed during sign-in check"))
+			return
+		}
+		if screen == "picker" {
+			if err := confirmSiloPicker(box.Serial); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
+		writeJSON(w, map[string]string{"screen": screen})
 	})
 	m.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		state := loadState()
 		setupMu.Lock()
-		all := readSetups()
+		all, loadErr := loadSetups()
 		setupMu.Unlock()
+		if loadErr != nil {
+			writeErr(w, loadErr)
+			return
+		}
 		saved := map[string]any{}
-		for _, s := range all {
-			saved[s.Address] = map[string]any{"name": s.Name, "theme": s.Theme, "tiles": s.Tiles, "names": s.Names, "vpn": s.VPN, "peerName": s.PeerName,
+		for _, box := range state.Boxes {
+			if normalizedSerial(box.Serial) == "" || box.Address == "" {
+				continue
+			}
+			s, ok := all[setupKey(box.Serial)]
+			if !ok {
+				continue
+			}
+			saved[box.Address] = map[string]any{"name": s.Name, "theme": s.Theme, "tiles": s.Tiles, "names": s.Names, "vpn": s.VPN, "peerName": s.PeerName, "extras": s.Extras, "review": s.Review, "siloPending": s.SiloPending,
 				"chanmesh": s.ChanMesh, "siloUrl": s.SiloURL, "siloUser": s.SiloUser, "siloSaved": s.SiloPass != "", "updatedAt": s.UpdatedAt}
 		}
 		_, themeErr := slateDir()

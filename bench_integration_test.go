@@ -24,6 +24,8 @@ func benchAndroid(t *testing.T) {
 	t.Setenv("BENCH_SERIAL", "demo-a")
 	t.Setenv("BENCH_SETUP", "1")
 	t.Setenv("BENCH_OFFLINE", "")
+	t.Setenv("BENCH_UI", "")
+	t.Setenv("BENCH_BOOT", "1")
 	script := `#!/bin/sh
 shift 2
 echo "$*" >> "$BENCH_TRACE"
@@ -43,13 +45,71 @@ case "$2" in
 "pm list packages -e --show-versioncode --user 0") echo "package:android versionCode:31";;
 "pm list packages"*) printf 'package:android\npackage:com.android.systemui\npackage:app.tiviate\npackage:com.netflix.ninja\n';;
 "cmd package query-activities"*) echo com.google.android.tvlauncher/.Home;;
-"cmd package resolve-activity"*) echo com.google.android.tvlauncher/.Home;;
+"cmd package resolve-activity"*) if [ -n "$BENCH_UI" ]; then echo org.cygnusx1.qlauncher/.Home; else echo com.google.android.tvlauncher/.Home; fi;;
+"dumpsys activity activities") echo "topResumedActivity org.cygnusx1.qlauncher/.Home";;
+"sh -c "*uiautomator*) echo "$BENCH_UI";;
+"settings get global boot_count") echo "$BENCH_BOOT";;
+"getprop sys.boot_completed") echo 1;;
 "df -k /data") echo "data 900000 100000 800000 12% /data";;
 *) exit 1;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(dir, adbName()), []byte(script), 0700); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInterruptedVerification(t *testing.T) {
+	s := defaultState()
+	s.Boxes = []BoxRecord{{ID: "demo", Address: "10.0.0.1:5555", Serial: "demo-a"}}
+	withTestState(t, s)
+	benchAndroid(t)
+	theme := defaultSlate()
+	if err := updateSetup("demo-a", func(v *savedSetup) {
+		v.Theme = &theme
+		v.Tiles = []string{"pkg:example.app"}
+		v.Address = "10.0.0.3:5555"
+		v.Review = &finishReview{Restart: true, Before: 1}
+		v.SiloPending = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerSetup(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/setup", nil))
+	if !strings.Contains(w.Body.String(), "10.0.0.1:5555") || strings.Contains(w.Body.String(), "10.0.0.3:5555") {
+		t.Fatal("setup followed stale address")
+	}
+	post := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/setup/"+path, strings.NewReader(`{"address":"10.0.0.1"}`)))
+		return w
+	}
+	t.Setenv("BENCH_UI", `<hierarchy><node package="org.cygnusx1.qlauncher" bounds="[0,0][1920,1080]"/><node package="org.cygnusx1.qlauncher" bounds="[80,20][240,110]" resource-id="clock"/><node package="org.cygnusx1.qlauncher" bounds="[80,800][260,990]" resource-id="card_app:example.app/.Main"/><node package="org.cygnusx1.qlauncher" bounds="[0,30][1920,140]" resource-id="status_bar_gander_24"/></hierarchy>`)
+	if post("finish-check").Code == 200 {
+		t.Fatal("same boot count accepted")
+	}
+	t.Setenv("BENCH_BOOT", "2")
+	if w := post("finish-check"); w.Code != 200 || !strings.Contains(w.Body.String(), "Restart confirmed") {
+		t.Fatal(w.Body.String())
+	}
+	saved := func() savedSetup { return readSetups()[setupKey("demo-a")] }
+	if saved().Review != nil || !saved().SiloPending {
+		t.Fatal("incorrect checkpoint")
+	}
+	if w := post("silo-status"); w.Code != 200 || !saved().SiloPending {
+		t.Fatal("unrelated screen confirmed approval")
+	}
+	t.Setenv("BENCH_UI", `<hierarchy><node package="org.siloserver.silo" text="Who's watching?"/><node package="org.siloserver.silo" text="Manage profiles"/></hierarchy>`)
+	if w := post("silo-status"); w.Code != 200 || saved().SiloPending {
+		t.Fatal("picker not recorded", w.Body.String())
+	}
+	trace, _ := os.ReadFile(os.Getenv("BENCH_TRACE"))
+	for _, op := range []string{" install ", " reboot", " input ", "settings put", "pm disable", "am start"} {
+		if strings.Contains(string(trace), op) {
+			t.Fatal("unexpected mutation", op)
+		}
 	}
 }
 

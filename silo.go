@@ -104,7 +104,8 @@ func keepSilo(previous, requested string, log logger) error {
 	return nil
 }
 
-func prepareSilo(a ADB, s setupSilo, previous string, log logger) error {
+func prepareSilo(a ADB, s setupSilo, previous string, pending *bool, log logger) error {
+	*pending = false
 	if err := s.valid(); err != nil {
 		return err
 	}
@@ -181,6 +182,7 @@ func prepareSilo(a ADB, s setupSilo, previous string, log logger) error {
 		log("  + Silo profile picker visible")
 		return nil
 	}
+	*pending = true
 	log("  Silo approval pending. Open your Silo server's /activate page on this computer and verify the TV code. Setup is complete, not sign-in.")
 	return nil
 }

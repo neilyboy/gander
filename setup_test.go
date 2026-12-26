@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -143,8 +144,36 @@ func TestSetupRequestChecks(t *testing.T) {
 	}
 }
 
+func TestReusedAddressCannotRevokeOtherPeer(t *testing.T) {
+	addr := "10.0.0.1:5555"
+	withTestState(t, AppState{Boxes: []BoxRecord{{ID: "new", Address: addr, Serial: "new-tv"}}})
+	if err := updateSetup("previous-tv", func(s *savedSetup) { s.Address = addr; s.PeerID = "previous" }); err != nil {
+		t.Fatal(err)
+	}
+	err := revokeSetupTunnel(addr, func(string, ...any) {})
+	if err == nil || !strings.Contains(err.Error(), "has not created") || readSetups()[setupKey("previous-tv")].PeerID != "previous" {
+		t.Fatal("address reuse was not isolated")
+	}
+}
+
+func TestCorruptSetupPreserved(t *testing.T) {
+	withTestState(t, defaultState())
+	for _, raw := range []string{"null", `{"partial":`} {
+		if err := os.WriteFile(setupsPath(), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if updateSetup("example", func(*savedSetup) {}) == nil {
+			t.Fatal("accepted damaged setup")
+		}
+		after, err := os.ReadFile(setupsPath())
+		if err != nil || string(after) != raw {
+			t.Fatal("overwrote saved data")
+		}
+	}
+}
+
 func TestSavedSetupNeverReturnsSecrets(t *testing.T) {
-	dataDir = t.TempDir()
+	withTestState(t, AppState{Boxes: []BoxRecord{{Serial: "SERIAL1", Address: "192.168.50.20:5555"}}})
 	if err := updateSetup("SERIAL1", func(s *savedSetup) {
 		s.Address, s.Name, s.SiloURL, s.SiloUser, s.SiloPass = "192.168.50.20:5555", "Travel", "https://media.example.test", "guest", encryptSecret("hunter2")
 	}); err != nil {

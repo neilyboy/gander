@@ -4,6 +4,8 @@ Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #
 
 ## Match household TVs
 
+If a pinned Home deployment stops during restart, select the saved TV in Box setup, leave the Home row visible, and choose **Verify saved Home**. This checks the last saved layout, not an unsaved draft. When available, the Android boot counter must advance. A requested startup VPN check confirms an interface, not remote connectivity. No apps are installed or launched by this check. If Silo approval was pending, use **Check Silo sign-in** with the profile picker visible. This confirms the picker, not which account is active. Neither check replays deployment.
+
 For a new household TV select **A box that is not in the fleet yet**. Complete Android setup, authorize debugging on the TV and use the pairing code only if requested. The pairing port is different from the connect port. Enter the connect address, load a deployment profile and choose **Inspect without enrolling**. This checks the main user, Android inventory, at least 350 MiB of free space, stock Home if selected, and any requested household pins. It does not sign in or install apps. Deploy checks the identity again before enrollment. After enrollment retry from the saved TV rather than the new-box form. For an API client, send `fresh:true` to the build check and return the resulting `inspected` value with the deployment. Do not put device-specific results into portable profiles.
 
 With the server stopped, `gander -monitor-once -data <directory>` processes one due check or retry using the existing schedule, then exits without opening the web console. It writes local history, not TV settings. Do not run a second process on a live data directory.

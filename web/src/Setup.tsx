@@ -18,7 +18,7 @@ function PlayerPreview({theme,now}:{theme:Theme;now:Date}){
   <div className="guideRows">{shows.filter(r=>category==='All'||r[0]===category).map(r=><div key={r[0]}>{r.map(x=><span key={x}>{x}</span>)}</div>)}</div>
  </div>
 }
-type Saved={name?:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};peerName?:string;chanmesh?:{user:string;preview:boolean};siloUrl?:string;siloUser?:string;siloSaved?:boolean;updatedAt?:number}
+type Saved={review?:{restart:boolean;tunnel:boolean;silo:boolean;homeChecked:boolean};siloPending?:boolean;extras?:string[];name?:string;theme?:Theme;tiles?:string[];names?:Record<string,string>;vpn?:{route:string;lockdown:boolean};peerName?:string;chanmesh?:{user:string;preview:boolean};siloUrl?:string;siloUser?:string;siloSaved?:boolean;updatedAt?:number}
 type Options={scenes:string[];defaults:Theme;themes:boolean;vpnReady:boolean;chanmeshReady:boolean;saved:Record<string,Saved>}
 type Box={id:string;address:string;name?:string;chanmeshUser?:string}
 type App={id:string;name:string;kind:string;packageName?:string;enabled:boolean}
@@ -61,13 +61,13 @@ function Seg({label,value,items,set}:{label:string;value:string;items:readonly (
  return <div className="ctl"><span>{label}</span><div className="seg" role="group" aria-label={label}>{items.map(([v,l])=><button type="button" key={v} aria-pressed={value===v} onClick={()=>set(v)}>{l}</button>)}</div></div>
 }
 
-export function SiloApproval({address,target,api,watchUntil=0}:{address:string;target?:string;api?:(path:string,body:any)=>Promise<any>;watchUntil?:number}){
+export function SiloApproval({address,target,api,watchUntil=0,confirmed}:{address:string;target?:string;api?:(path:string,body:any)=>Promise<any>;watchUntil?:number;confirmed?:()=>void}){
  const [status,setStatus]=useState('')
  const [checking,setChecking]=useState(false)
  async function check(){
   if(!api||!target||checking)return
   setChecking(true)
-  try{const r=await api('/api/setup/silo-status',{address:target});setStatus(r.screen)}
+  try{const r=await api('/api/setup/silo-status',{address:target});setStatus(r.screen);if(r.screen==='picker')confirmed?.()}
   catch{setStatus('unavailable')}finally{setChecking(false)}
  }
  useEffect(()=>{
@@ -133,7 +133,16 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [rows,setRows]=useState<AuditRow[]>([])
  const [scanning,setScanning]=useState(false)
  const target=address==='other'?other.trim():address
- const saved=opts?.saved?.[target]||opts?.saved?.[target+':5555']
+ const saved=address==='other'?undefined:opts?.saved?.[target]||opts?.saved?.[target+':5555']
+ const [finish,setFinish]=useState<{target:string;lines:string[];ok:boolean}>()
+ async function verifySaved(){
+  setBusy(true);setFinish(undefined)
+  try{
+   const lines=await api('/api/setup/finish-check',{address:target})
+   setFinish({target,lines,ok:true});await load()
+  }catch(e){setFinish({target,lines:[(e as Error).message],ok:false})}
+  finally{setBusy(false)}
+ }
  const reference=state.boxes.find(b=>(b.address||b.id)===target)
  async function compareFleet(){
   if(!reference)return
@@ -154,7 +163,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  useEffect(()=>{if(opts&&!saved)setTheme(opts.defaults)},[!!opts])
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
-  setFound([])
+  setFound([]);setFinish(undefined)
   setExtras([]);filterApps('')
   setLayoutOnly(false)
   setPin('')
@@ -166,6 +175,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(opts)setTheme(opts.defaults)
   setTiles([{id:'tumbletv',name:'Live TV'},{id:'electriceel',name:'YouTube'}])
   if(!saved)return
+  setExtras(saved.extras||[])
   if(saved.theme)setTheme(saved.theme)
   if(saved.tiles?.length)setTiles(saved.tiles.map(id=>({id,name:saved.names?.[id]||nameOf(id)})))
   setVpn(!!saved.vpn);if(saved.vpn){setRoute(saved.vpn.route);setLockdown(saved.vpn.lockdown)}
@@ -287,7 +297,19 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <label>Connect IP and port<input disabled={checkingPins||busy} value={other} onChange={e=>setOther(e.target.value)} placeholder="Address on the main debugging screen"/></label>
       <small>Approve debugging on the TV. Load a profile, then inspect. Only Deploy adds this TV to your household.</small>
      </div>}
-     {saved?.updatedAt&&<p className="muted">Last set up {new Date(saved.updatedAt).toLocaleString()}. The choices from that setup are loaded.</p>}
+     {saved?.updatedAt&&<p className="muted">Last saved {new Date(saved.updatedAt).toLocaleString()}.</p>}
+     {saved?.theme&&<div className="fleetAudit">
+      <h3>{saved.review&&!saved.review.homeChecked?'Finish Home verification':'Check saved Home'}</h3>
+      <p>Leave QLauncher visible. Compare the saved row, clock, Home route and stock fallback without applying draft changes or restarting.</p>
+      {saved.review?.tunnel&&<small>Also checks the VPN interface after startup.</small>}
+      <button type="button" disabled={busy||scanning||checkingPins} onClick={verifySaved}>Verify saved Home</button>
+      {finish?.target===target&&<div role="status">{finish.lines.map(line=><p className={finish.ok?'':'warnline'} key={line}>{line}</p>)}</div>}
+      {saved.review?.silo&&saved.review.homeChecked&&<p>Home verified. Review your server in Silo and choose Apply Silo only.</p>}
+     </div>}
+     {saved?.siloPending&&saved.siloUrl&&<div className="fleetAudit"><h3>Silo approval not yet verified</h3>
+      <p>If you already approved this TV, leave its profile picker open and check sign-in. No need to redeploy.</p>
+      <SiloApproval key={target} address={saved.siloUrl} target={target} api={api} confirmed={()=>{notify('Silo profile picker verified');void load()}}/>
+     </div>}
      {reference&&<div className="fleetAudit">
       <h3>Household comparison</h3>
       <p className="muted">Read installed versions and the default launcher. Compare saved layouts, not live screen contents. VPN and accounts are excluded.</p>
@@ -383,7 +405,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <p className="muted">Gander sets the server address. Approve the box in Silo from this computer or scan the TV code with your phone. Only Silo handles your login.</p>
      {silo&&<>
       <label>HTTPS server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
-      {ready&&<SiloApproval key={target+siloUrl} address={siloUrl.trim()} target={saved?.siloUrl===siloUrl.trim()?target:undefined} api={api}/>}
+      {ready&&!(saved?.siloPending&&saved.siloUrl===siloUrl.trim())&&<SiloApproval key={target+siloUrl} address={siloUrl.trim()} target={saved?.siloUrl===siloUrl.trim()?target:undefined} api={api}/>}
       <p className="muted">For an account change, sign out in Silo on the TV first. Pairing opens after any requested restart.</p>
       {!fresh&&<button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>}
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>
