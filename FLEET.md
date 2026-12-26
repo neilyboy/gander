@@ -2,6 +2,26 @@
 
 Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #plans/history or #plans/sync on the Gander origin. Navigation contains no account or TV identifiers and does not send a remote command. Refreshing restores the section, not an unfinished form. Check TVs reads installed TumbleTV build codes and available storage; below 512 MiB is a review flag, not permission to erase anything. Playing counts only individually mapped rooms.
 
+## Match household TVs
+
+Use **Box setup → Household baseline** for a repeatable home layout. This is different from enrolling a new TV or preparing one for someone else.
+
+1. On a paired reference TV, save the scene and app row in Box setup. Return the TV to Home. Capture or refresh the baseline. A refresh only affects future jobs. Keep personal details out of custom tile names.
+2. Pick the first online TV, then the remaining household TVs. The reference is excluded. Each target must already have a verified identity, a mapped player account and TumbleTV. Set up new TVs individually first.
+3. Choose a scope. The default matches the player and its scene only. **Also replace home row** requires an identical launcher, working tiles and a launcher export. **Match apps and home** instead installs supported pinned packages and replaces the layout, including on a TV without the launcher. It can wake a TV and overwrite local launcher customizations. It does not factory-reset the TV or copy application data.
+4. Optional factory cleanup disables eligible factory packages only after Home is verified. The normal rollout waits for idle. **Interrupt playback now** explicitly permits stopping TumbleTV and interrupting use on the first attempt within 30 minutes of queueing. It is not a permanent setting. Retries and later starts use playback protection.
+5. Review the exact rooms and submit. In **Fleet plans → History**, check the first TV before approving the rest. Offline targets retry. Cancel remaining work to stop future attempts. Completed changes stay in place. Review a failure before queueing a new job.
+
+### What the baseline includes
+
+The local snapshot contains the installed TumbleTV build, saved Slate choices, tile order and labels. When compatible, Gander retains the installed QLauncher and selected standalone Silo and Electric Eel application packages. The row can include other apps already installed and enabled on the target. Missing tiles, a newer target version, a changed catalog or an incompatible signing key need review. A matching-version split Silo installation is kept and reported separately; its version matches but it is not the same binary.
+
+The baseline never transfers account sessions, sign-in details, VPN peers or private app data. Provision those per TV. When changing launcher signing keys, check that stock Home is available first. Gander will not automatically uninstall a conflicting launcher. Package archives are not backups of accounts or custom layouts. Keep controller data, device exports and APK archives private and out of source control.
+
+### Verify the result
+
+Check the Home button, app order, labels and clock position, then open the guide and test remote focus. A verified player scene means the player acknowledged saving the appearance. It does not prove service authorization, video playback or a working VPN. Confirm optional account activation on each new installation. For a future launcher upgrade, test capture, import, Home and reboot on the reference before refreshing the baseline.
+
 ## Friends & Family
 
 Clean start is on by default at inspection. Let Android finish setup and queued app restores first. Recommended cleanup selects known promotional and streaming packages only. Cast and other optional features require a separate check. Unrecognized third-party or launchable apps stay visible for manual review. Keep all clears cleanup selections without changing the app preset.
