@@ -251,25 +251,76 @@ func importSlate(a ADB, pkg, backup string, log logger) error {
 		return fmt.Errorf("copying the home screen: %v %s", err, strings.TrimSpace(out))
 	}
 	_, _ = a.sh("input", "keyevent", "KEYCODE_WAKEUP")
-	out, err := a.sh("am", "start", "-n", pkg+"/.settings.backup.ImportActivity", "-a", "android.intent.action.VIEW", "-d", "file://"+remote, "-t", "application/octet-stream")
+	out, err := a.sh("am", "start", "-W", "-n", pkg+"/.settings.backup.ImportActivity", "-a", "android.intent.action.VIEW", "-d", "file://"+remote, "-t", "application/octet-stream")
 	if err != nil || strings.Contains(out, "Error") {
 		return errors.New("the launcher's import screen did not open")
 	}
-	time.Sleep(2500 * time.Millisecond)
-	uiKey(a, "KEYCODE_DPAD_DOWN", 300*time.Millisecond)
-	uiKey(a, "KEYCODE_DPAD_DOWN", 300*time.Millisecond)
-	uiKey(a, "KEYCODE_DPAD_CENTER", 1800*time.Millisecond)
-	if _, n := uiWait(a, textIs("Replace current setup"), 6); n == nil {
-		return errors.New("the launcher did not show the import preview")
+	for _, step := range []struct {
+		label string
+		down  int
+	}{{"Import", 2}, {"Replace current setup", 5}, {"OK", 1}} {
+		if !slateConfirm(a, pkg, step.label, step.down) {
+			return errors.New("Launcher step: " + step.label)
+		}
 	}
-	for i := 0; i < 5; i++ {
-		uiKey(a, "KEYCODE_DPAD_DOWN", 280*time.Millisecond)
+	if _, n := uiWait(a, func(n uiNode) bool {
+		return n.Package == pkg && strings.EqualFold(n.Description, "settings") || n.Package == pkg && n.Text == "settings"
+	}, 8); n == nil {
+		return errors.New("Launcher step: verify home after import")
 	}
-	uiKey(a, "KEYCODE_DPAD_CENTER", 800*time.Millisecond)
-	uiKey(a, "KEYCODE_DPAD_DOWN", 350*time.Millisecond)
-	uiKey(a, "KEYCODE_DPAD_CENTER", 900*time.Millisecond)
-	time.Sleep(7 * time.Second)
-	_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
 	log("  + home screen imported")
 	return nil
+}
+
+// The title and action can have identical text. Only a focused launcher
+// control containing the requested label may receive CENTER.
+func slateControl(nodes []uiNode, pkg, label string) (visible, focused bool) {
+	for _, n := range nodes {
+		if n.Package != pkg || !strings.EqualFold(n.Text, label) {
+			continue
+		}
+		x, y, ok := boundsCenter(n.Bounds)
+		if !ok {
+			continue
+		}
+		for _, c := range nodes {
+			if c.Package == pkg && c.Focusable && c.Clickable && boundsContain(c.Bounds, x, y) {
+				visible = true
+				if c.Focused {
+					return true, true
+				}
+			}
+		}
+	}
+	return
+}
+func slateConfirm(a ADB, pkg, label string, down int) bool {
+	for i := 0; i < 10; i++ {
+		nodes, err := dumpUINodes(a)
+		if err != nil {
+			time.Sleep(450 * time.Millisecond)
+			continue
+		}
+		visible, focused := slateControl(nodes, pkg, label)
+		if !visible {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		if foregroundPackage(a) != pkg {
+			return false
+		}
+		if focused {
+			uiKey(a, "DPAD_CENTER", 1000*time.Millisecond)
+			return true
+		}
+		if down > 0 {
+			for k := 0; k < down; k++ {
+				uiKey(a, "DPAD_DOWN", 320*time.Millisecond)
+			}
+			down = 0
+		} else {
+			uiKey(a, "DPAD_DOWN", 320*time.Millisecond)
+		}
+	}
+	return false
 }

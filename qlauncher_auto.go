@@ -15,15 +15,16 @@ import (
 )
 
 type uiNode struct {
-	Package   string
-	Password  bool
-	ID        string
-	Text      string
-	Class     string
-	Bounds    string
-	Clickable bool
-	Focusable bool
-	Focused   bool
+	Description string
+	Package     string
+	Password    bool
+	ID          string
+	Text        string
+	Class       string
+	Bounds      string
+	Clickable   bool
+	Focusable   bool
+	Focused     bool
 }
 
 func dumpUINodes(a ADB) ([]uiNode, error) {
@@ -52,6 +53,8 @@ func dumpUINodes(a ADB) ([]uiNode, error) {
 		var n uiNode
 		for _, at := range se.Attr {
 			switch at.Name.Local {
+			case "content-desc":
+				n.Description = at.Value
 			case "package":
 				n.Package = at.Value
 			case "password":

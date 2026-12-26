@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+func TestSlateControl(t *testing.T) {
+	nodes := []uiNode{
+		{Package: matchLauncher, Text: "Import", Bounds: "[0,10][100,60]"},
+		{Package: matchLauncher, Text: "Import", Bounds: "[140,10][180,60]"},
+		{Package: matchLauncher, Clickable: true, Focusable: true, Bounds: "[120,0][200,100]"},
+	}
+	if v, f := slateControl(nodes, matchLauncher, "Import"); !v || f {
+		t.Fatal("title mistaken for action")
+	}
+	nodes[2].Focused = true
+	if _, f := slateControl(nodes, matchLauncher, "Import"); !f {
+		t.Fatal("focused control missed")
+	}
+	nodes[2].Package = "other.app"
+	if v, _ := slateControl(nodes, matchLauncher, "Import"); v {
+		t.Fatal("foreign control")
+	}
+}
+
 func TestMatchWindowAndPackages(t *testing.T) {
 	h := strings.Repeat("b", 64)
 	g := goldenSpec{Launcher: h, Tiles: []string{"tumbletv", "silo"}, Bundle: map[string]string{"gander-launcher": h}}

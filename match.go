@@ -110,12 +110,20 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 	if _, err := backup(a, b.Serial); err != nil {
 		return "failed", "Package inventory failed"
 	}
+	preserveSilo := false
 	for _, build := range builds {
 		if installedVersionCode(a, build.Package) > build.Version {
 			return "failed", "Newer build installed: " + build.Package
 		}
 		if installedVersionCode(a, build.Package) > 0 {
 			path, h := apkOnTV(a, build.Package)
+			if h == "" && build.Package == siloPackage && installedVersionCode(a, siloPackage) == build.Version {
+				paths, e := packageAPKPaths(a, siloPackage)
+				if e == nil && len(paths) > 1 && launchComponent(a, siloPackage) != "" {
+					preserveSilo = true
+					continue
+				}
+			}
 			if h == "" || (h != build.Digest && !archivePlayer(a, path, h)) {
 				return "failed", "Previous package archive not verified: " + build.Package
 			}
@@ -129,6 +137,12 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 		_, _ = a.sh("am", "force-stop", player.Package)
 	}
 	for _, build := range builds {
+		if preserveSilo && build.Package == siloPackage {
+			if installedVersionCode(a, siloPackage) != build.Version {
+				return "failed", "Silo changed during setup"
+			}
+			continue
+		}
 		if !same() || fileSHA256(build.path) != build.Digest {
 			return "failed", "Device or file changed"
 		}
@@ -203,6 +217,9 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 		return "failed", "Identity changed before layout import"
 	}
 	if err := setupHome(a, g.Theme, g.Tiles, g.Names, do, silent); err != nil {
+		if strings.HasPrefix(err.Error(), "Launcher step:") {
+			return "failed", err.Error()
+		}
 		return "failed", "Check launcher import preview"
 	}
 	time.Sleep(3 * time.Second)
@@ -225,6 +242,9 @@ func matchHousehold(a ADB, j fleetJob, t jobTarget, b BoxRecord, player stagedBu
 		if err := cleanupWithPolicy(a, b, g.Tiles, nil, silent, maintenance); err != nil {
 			return "failed", "Apps and scene applied; check factory cleanup"
 		}
+	}
+	if preserveSilo {
+		return "done", "Home and player scene verified · layout imported · existing split Silo kept at matching version"
 	}
 	return "done", "Pinned apps, Home route and player scene verified · layout imported"
 }
