@@ -19,6 +19,15 @@ func TestSetupBuildSelection(t *testing.T) {
 	if e != nil || len(builds) != 2 || builds[1].path != libraryPath(g.Digest) || builds[1].Version != 7 {
 		t.Fatal("player tile")
 	}
+	r.Tiles = append(r.Tiles, "silo", "electriceel")
+	if _, e = setupPins(p, r); e == nil {
+		t.Fatal("missing optional pins")
+	}
+	g.Bundle["silo"] = strings.Repeat("d", 64)
+	g.Bundle["electriceel"] = strings.Repeat("e", 64)
+	if builds, e = setupPins(p, r); e != nil || len(builds) != 4 || builds[2].Package != siloPackage || builds[3].Package != portableApps["electriceel"] {
+		t.Fatal("approved optional builds")
+	}
 	g.Bundle["gander-launcher"] = g.Digest
 	if _, e = setupPins(p, r); e == nil {
 		t.Fatal("inconsistent launcher")

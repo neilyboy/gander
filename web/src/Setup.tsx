@@ -96,6 +96,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  const [user,setUser]=useState('')
  const [preview,setPreview]=useState(false)
  const [pin,setPin]=useState('')
+ const [layoutOnly,setLayoutOnly]=useState(false)
  const [baselineKey,setBaselineKey]=useState('')
  const [pinReport,reportPins]=useState<{key:string;lines:string[]}>()
  const [checkingPins,checkBusy]=useState(false)
@@ -129,6 +130,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  // A box that was set up before starts from what it was given.
  useEffect(()=>{
   setFound([])
+  setLayoutOnly(false)
   setPin('')
   setCleanup(false);setRows([])
   setDraft('');setApplied('');setSharedOK(false)
@@ -151,6 +153,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(p.household&&!baselineKey){notify('Load the household baseline before using this profile.');return}
   setApplied(p.name);setDraft(p.name);setFocus(0);setSharedOK(false)
   setPin(p.household?baselineKey:'')
+  setLayoutOnly(false)
   setCleanup(!!p.cleanup)
   setLook(!!p.theme);setTheme(p.theme||opts.defaults)
   setTiles((p.tiles||[]).map(id=>({id,name:p.names?.[id]||nameOf(id)})))
@@ -189,7 +192,8 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   try{const r=await api('/api/setup/apps',{address:target});setFound((r.apps||[]).map((a:{id:string;name:string;off?:boolean})=>({id:a.id,name:a.name,label:a.off?`${a.name} (switched off, turns back on)`:a.name})));notify(r.apps?.length?`Found ${r.apps.length} more apps on this box`:'No other TV apps on this box')}
   catch(e){notify((e as Error).message)}finally{setBusy(false)}
  }
- const pinQuery={address:target,baseline:pin,home:look,player:live||(look&&tiles.some(t=>t.id==='tumbletv'))}
+ const preserve=layoutOnly&&look&&!!pin
+ const pinQuery={address:target,baseline:pin,home:look,player:(!preserve&&live)||(look&&tiles.some(t=>t.id==='tumbletv')),silo:(!preserve&&silo)||(look&&tiles.some(t=>t.id==='silo')),pair:!preserve&&silo,youTube:look&&tiles.some(t=>t.id==='electriceel')}
  const pinKey=JSON.stringify(pinQuery)
  useEffect(()=>reportPins(undefined),[pinKey])
  async function checkBuilds(){
@@ -201,14 +205,14 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
  if(!target)problems.push('Pick a box.')
  if(pin&&pin!==baselineKey)problems.push('Household builds changed. Reload the profile or reselect household builds.')
  if(pin&&!look&&!live)problems.push('Select Home or Live TV, or clear household builds.')
- if(cleanup&&!reference)problems.push('Save and verify this TV before factory cleanup.')
- if(applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
+ if(cleanup&&!reference&&!look)problems.push('Select Home for first-time cleanup.')
+ if(!preserve&&applied&&live&&!user.trim()&&!sharedOK)problems.push('Choose a box login or confirm the shared household login.')
  if(look&&!tiles.length)problems.push('Put at least one app on the home row.')
  if(look&&opts&&!opts.themes)problems.push('This Gander install has no theme builder.')
- if(vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
- if(live&&opts&&!opts.chanmeshReady)problems.push('Switch on ChanMesh sign-in under Integrations.')
+ if(!preserve&&vpn&&opts&&!opts.vpnReady)problems.push('Add the VPN manager under Integrations.')
+ if(!preserve&&live&&opts&&!opts.chanmeshReady)problems.push('Switch on ChanMesh sign-in under Integrations.')
  const ready=/^https:\/\/.+/i.test(siloUrl.trim())
- if(silo&&!ready)problems.push('Enter the HTTPS server address for Silo.')
+ if(!preserve&&silo&&!ready)problems.push('Enter the HTTPS server address for Silo.')
  const anything=look||vpn||live||silo
  async function deploy(onlySilo=false){
   const names:Record<string,string>={}
@@ -217,9 +221,9 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!onlySilo&&pin)body.baseline=pin
   if(!onlySilo&&cleanup)body.cleanup=true
   if(!onlySilo&&look){body.theme=theme;body.tiles=tiles.map(t=>t.id);if(Object.keys(names).length)body.names=names}
-  if(!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
-  if(!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
-  if(silo)body.silo={url:siloUrl.trim()}
+  if(!preserve&&!onlySilo&&vpn)body.vpn={route,lockdown:route==='all'&&lockdown}
+  if(!preserve&&!onlySilo&&live)body.chanmesh={user:user.trim(),preview}
+  if(!preserve&&silo)body.silo={url:siloUrl.trim()}
   setBusy(true)
   try{await runOp('/api/setup/deploy',body)}finally{setBusy(false)}
  }
@@ -264,6 +268,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
     <BaselineCard boxes={state.boxes} revision={state.updatedAt} source={saved?.theme?reference:undefined} api={api} notify={notify} pin={pin} onBaseline={setBaselineKey} onPin={key=>{setPin(key);if(key)setPreview(false)}}/>
     {pin&&<section className="card"><h2>Household build check</h2>
+     {look&&<label className="check"><input type="checkbox" checked={layoutOnly} onChange={e=>setLayoutOnly(e.target.checked)}/>Keep accounts and tunnel unchanged</label>}
      <p>Compare saved files with the selected TV without installing or opening apps. Deploy checks again.</p>
      <button type="button" disabled={busy||checkingPins||!target||(!look&&!live)} onClick={checkBuilds}>{checkingPins?'Checking saved builds…':'Check saved builds'}</button>
      <div role="status">{pinReport?.key===pinKey&&pinReport.lines.map(line=><p key={line}>{line}</p>)}</div>
@@ -296,6 +301,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     </section>
    </div>
    <div>
+    {preserve?<section className="card"><h2>Accounts and tunnel preserved</h2><p>Deploy installs missing Home apps and applies your scene. No Live TV sign-in, Silo pairing or VPN changes. Cleanup and restart follow your choices.</p></section>:<>
     <section className="card">
      <label className="check head"><input type="checkbox" checked={vpn} onChange={e=>setVpn(e.target.checked)}/><h2><ShieldCheck size={17}/> Home tunnel</h2></label>
      <p className="muted">A WireGuard tunnel that is always on, so the box reaches home from any network. Gander creates the box's own peer on your VPN manager.</p>
@@ -330,6 +336,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>
      </>}
     </section>
+    </>}
     <section className="card deployCard">
      <h2>Deploy</h2>
      <label className="check"><input type="checkbox" checked={cleanup} onChange={e=>setCleanup(e.target.checked)}/><span>Include factory cleanup<small>Back up package states and disable stock YouTube, YouTube Music, Play Games, Netflix and its helper only when factory-installed and not selected. No uninstalls. Requires the managed home screen and an idle TV.</small></span></label>
@@ -342,9 +349,10 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
       {pin&&<li>Approved household builds · no replacements</li>}
       {look&&<li>Home screen: {title(theme.scene)}, {tiles.length} app{tiles.length===1?'':'s'}</li>}
       {cleanup&&<li>Disable eligible factory extras</li>}
-      {vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
-      {live&&<li>Live TV: {user.trim()||'shared login'}</li>}
-      {silo&&<li>Silo: approve in your browser after setup</li>}
+      {preserve&&<li>Keep accounts and tunnel unchanged</li>}
+      {!preserve&&vpn&&<li>Tunnel: {route==='home'?'home services only':'everything through home'}{route==='all'&&lockdown?', blocked when down':''}</li>}
+      {!preserve&&live&&<li>Live TV: {user.trim()||'shared login'}</li>}
+      {!preserve&&silo&&<li>Silo: approve in your browser after setup</li>}
       {!anything&&<li>Nothing picked yet</li>}
      </ul>
      <label className="check"><input type="checkbox" checked={reboot} onChange={e=>setReboot(e.target.checked)}/> Restart the box when finished</label>

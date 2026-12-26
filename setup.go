@@ -297,7 +297,7 @@ func runSetup(r setupRequest, log logger) error {
 	if r.PlayerOnly != nil {
 		return updateScenePlayer(r.Address, *r.PlayerOnly, log)
 	}
-	if r.Cleanup {
+	if r.Cleanup && r.Theme == nil {
 		b, e := householdRecord(r.Address)
 		if e != nil {
 			return e
@@ -336,7 +336,13 @@ func runSetup(r setupRequest, log logger) error {
 	if hold := audioHold(a.sh("dumpsys", "audio")); hold != "" {
 		return errors.New(hold + "; setup was not started")
 	}
-	if r.Baseline != "" {
+	stateMu.Lock()
+	book, bookErr := readBook()
+	stateMu.Unlock()
+	if _, blocked := book.Devices[recipientKey(normalizedSerial(info.Serial))]; blocked || bookErr != nil {
+		return errors.New("verify household membership before setup")
+	}
+	{
 		if known, ok := boxByID(info.Target); ok && normalizedSerial(known.Serial) != normalizedSerial(info.Serial) {
 			return errors.New("saved TV identity changed; verify it before deployment")
 		}
@@ -345,6 +351,9 @@ func runSetup(r setupRequest, log logger) error {
 		return err
 	}
 	box, _ := boxByID(info.Target)
+	if _, e := householdRecord(r.Address); e != nil {
+		return e
+	}
 	if r.Baseline != "" {
 		if err := applySetupPins(a, r, normalizedSerial(info.Serial), false, log); err != nil {
 			return err
@@ -373,10 +382,19 @@ func runSetup(r setupRequest, log logger) error {
 	}
 
 	// Apps every chosen part needs.
+	if r.Silo != nil && r.Baseline == "" {
+		app, ok := catalogAppByID("silo")
+		if !ok || !app.Enabled || app.PackageName != siloPackage || app.Repo != "Silo-Server/silo-android" || app.DirectURL != "" {
+			return errors.New("check the official Silo TV catalog entry")
+		}
+		if err := installBuild(a, app, log); err != nil {
+			return err
+		}
+	}
 	want := []string{}
 	need := func(ids ...string) {
 		for _, id := range ids {
-			if r.Baseline != "" && (id == "gander-launcher" || id == "qlauncher" || id == "tumbletv") {
+			if r.Baseline != "" && (id == "qlauncher" || id == "tumbletv" || portableApps[id] != "") {
 				continue
 			}
 			if !oneOf(id, want...) {
@@ -401,7 +419,7 @@ func runSetup(r setupRequest, log logger) error {
 	if len(want) > 0 {
 		log("==> Installing what this setup needs")
 		if _, err := installCatalogApps(a, want, false, false, log); err != nil {
-			fail("apps", err)
+			return fmt.Errorf("apps: %w", err)
 		}
 	}
 
@@ -416,7 +434,7 @@ func runSetup(r setupRequest, log logger) error {
 
 	if r.ChanMesh != nil {
 		log("==> Live TV")
-		if err := setupLivePlayer(a, info, *r.ChanMesh, r.Baseline != "", log); err != nil {
+		if err := setupLivePlayer(a, info, *r.ChanMesh, r.Baseline, log); err != nil {
 			fail("live TV", err)
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { v := *r.ChanMesh; s.ChanMesh = &v })
@@ -438,7 +456,9 @@ func runSetup(r setupRequest, log logger) error {
 		} else {
 			_ = updateSetup(info.Serial, func(s *savedSetup) { t := *r.Theme; s.Theme, s.Tiles, s.Names = &t, r.Tiles, r.Names })
 			if ok, _ := packageInstalledForUser(a, "tv.vanilla.live"); ok {
-				syncScene(a, *r.Theme, log)
+				if !syncScene(a, *r.Theme, log) && r.Baseline != "" {
+					fail("scene", errors.New("player did not confirm matching scene"))
+				}
 			}
 		}
 	}
@@ -451,13 +471,21 @@ func runSetup(r setupRequest, log logger) error {
 			return fmt.Errorf("factory cleanup: %w", err)
 		}
 	}
+	if len(problems) > 0 {
+		return warningErr("setup paused before restart: " + strings.Join(problems, "; "))
+	}
 	if r.Reboot {
 		log("==> Restarting the box")
 		time.Sleep(8 * time.Second)
+		if adbDeviceSerial(a) != box.Serial {
+			return errors.New("TV identity changed before restart")
+		}
 		if out, err := a.run(20*time.Second, "reboot"); err != nil {
 			fail("restart", fmt.Errorf("%v %s", err, strings.TrimSpace(out)))
 		} else if err := waitForBox(a, log); err != nil {
 			fail("restart", err)
+		} else if adbDeviceSerial(a) != box.Serial {
+			return errors.New("verify TV identity after restart")
 		} else if r.VPN != nil {
 			up := false
 			for i := 0; i < 20 && !up; i++ {
@@ -471,16 +499,17 @@ func runSetup(r setupRequest, log logger) error {
 			}
 		}
 	}
+	if len(problems) > 0 {
+		return warningErr(strings.Join(problems, "; "))
+	}
+	if r.Baseline != "" && r.Theme != nil {
+		if err := verifySetupHome(a, box, r, log); err != nil {
+			return err
+		}
+	}
 	if r.Silo != nil {
 		log("==> Silo")
 		err := func() error {
-			app, ok := catalogAppByID("silo")
-			if !ok || !app.Enabled || app.PackageName != siloPackage || app.Repo != "Silo-Server/silo-android" || app.DirectURL != "" {
-				return errors.New("check the official Silo TV catalog entry")
-			}
-			if err := installBuild(a, app, log); err != nil {
-				return err
-			}
 			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
 				return errors.New("box identity changed before Silo sign-in")
 			}
@@ -597,7 +626,7 @@ func setupTunnel(a ADB, info BoxInfo, name string, v setupVPN, silo *setupSilo, 
 	return nil
 }
 
-func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, pinned bool, log logger) error {
+func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, baseline string, log logger) error {
 	app, ok := catalogAppByID("tumbletv")
 	if !ok || !app.Enabled || app.PackageName == "" {
 		return errors.New("TumbleTV is not in the app catalog")
@@ -605,7 +634,7 @@ func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, pinned bool, log logger
 	if v.Preview {
 		app.Prerelease = true
 	}
-	if !pinned {
+	if baseline == "" {
 		if err := installBuild(a, app, log); err != nil {
 			return err
 		}
@@ -626,7 +655,7 @@ func setupLivePlayer(a ADB, info BoxInfo, v setupLiveTV, pinned bool, log logger
 	if !loadState().ChanMesh.AutoSync {
 		return errors.New("switch on ChanMesh sign-in under Integrations first")
 	}
-	return configureChanmeshPlayer(a, box, app, app.PackageName, log)
+	return syncPlayerWithPolicy(a, box, app, app.PackageName, log, false, baseline)
 }
 
 // homeLauncher is the launcher Box setup installs: the Gander build when the
@@ -697,8 +726,7 @@ func setupHome(a ADB, t slateTheme, ids []string, names map[string]string, do fu
 			}
 		}
 		if component == "" {
-			log("  ! %s is not on this box, so it is left off the home row", title)
-			continue
+			return fmt.Errorf("cannot place %s on Home; verify installation before importing", title)
 		}
 		tiles = append(tiles, slateTile{ID: tile, Name: title, Component: component})
 	}

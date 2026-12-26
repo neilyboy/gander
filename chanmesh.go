@@ -335,6 +335,10 @@ func configureChanmeshPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, l
 }
 
 func syncManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger, existingOnly bool) error {
+	return syncPlayerWithPolicy(a, box, app, pkg, log, existingOnly, "")
+}
+
+func syncPlayerWithPolicy(a ADB, box BoxRecord, app CatalogApp, pkg string, log logger, existingOnly bool, baseline string) error {
 	state := loadState()
 	if !state.ChanMesh.AutoSync {
 		if existingOnly {
@@ -375,7 +379,11 @@ func syncManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log log
 	if err != nil {
 		return err
 	}
-	if err := verifyManagedPlayer(a, box, app, pkg, log); err != nil {
+	if baseline != "" {
+		if pkg != "tv.vanilla.live" || app.ID != "tumbletv" || !confirmedPlayerPin(a, baseline) {
+			return errors.New("cannot confirm approved player for this login")
+		}
+	} else if err := verifyManagedPlayer(a, box, app, pkg, log); err != nil {
 		return err
 	}
 	var cred DeviceCredential
@@ -405,7 +413,10 @@ func syncManagedPlayer(a ADB, box BoxRecord, app CatalogApp, pkg string, log log
 		return err
 	}
 	encoded := base64.StdEncoding.EncodeToString(raw)
-	log("==> Configuring %s with ChanMesh device %s", app.Name, cred.Username)
+	if adbDeviceSerial(a) != serial || baseline != "" && !confirmedPlayerPin(a, baseline) {
+		return errors.New("TV or build changed before sign-in")
+	}
+	log("==> Configuring %s with the verified device login", app.Name)
 	out, err := a.sh("am", "start", "-n", app.ConfigActivity, "--es", "config_b64", encoded)
 	if err != nil || strings.Contains(out, "Error") {
 		return fmt.Errorf("starting %s with the managed config failed", app.Name)

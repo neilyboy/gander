@@ -30,6 +30,16 @@ func setupPins(p planState, r setupRequest) ([]stagedBuild, error) {
 	if len(builds) == 0 {
 		return nil, errors.New("select Home or Live TV for household builds")
 	}
+	for _, id := range []string{"silo", "electriceel"} {
+		if !slices.Contains(r.Tiles, id) && !(id == "silo" && r.Silo != nil) {
+			continue
+		}
+		hash := g.Bundle[id]
+		if !digestPattern.MatchString(hash) {
+			return nil, fmt.Errorf("no approved %s build; review the household baseline", id)
+		}
+		builds = append(builds, stagedBuild{Package: portableApps[id], Digest: hash, path: bundlePath(hash)})
+	}
 	return builds, nil
 }
 
@@ -37,8 +47,9 @@ func registerPinCheck(m *http.ServeMux) {
 	m.HandleFunc("POST /api/setup/check-builds", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var q struct {
-			Address, Baseline string
-			Home, Player      bool
+			Address, Baseline   string
+			Home, Player        bool
+			Silo, YouTube, Pair bool
 		}
 		if decodeBody(req, &q) != nil || q.Baseline == "" || (!q.Home && !q.Player) {
 			writeErr(w, errors.New("select a saved build"))
@@ -60,6 +71,15 @@ func registerPinCheck(m *http.ServeMux) {
 			return
 		}
 		r := setupRequest{Address: box.Address, Baseline: q.Baseline}
+		if q.Silo {
+			if q.Pair {
+				r.Silo = &setupSilo{}
+			}
+			r.Tiles = append(r.Tiles, "silo")
+		}
+		if q.YouTube {
+			r.Tiles = append(r.Tiles, "electriceel")
+		}
 		if q.Home {
 			r.Theme = &slateTheme{}
 		}
@@ -107,6 +127,16 @@ func applySetupPins(a ADB, r setupRequest, serial string, preview bool, log logg
 			return fmt.Errorf("check saved APK and signature for %s", want.Package)
 		}
 		if packageListHas(inventory, b.Package) {
+			if b.Package == siloPackage {
+				paths, err := a.sh("pm", "path", "--user", "0", b.Package)
+				if err == nil && strings.Contains(strings.TrimSpace(paths), "\n") && installedVersionCode(a, b.Package) == b.Version {
+					if r.Silo != nil {
+						return errors.New("split Silo preserved; clear Silo pairing and keep the existing Home tile")
+					}
+					log("Silo build %d: matching version, split install preserved", b.Version)
+					continue
+				}
+			}
 			if _, hash := apkOnTV(a, b.Package); hash != b.Digest || installedVersionCode(a, b.Package) != b.Version {
 				return fmt.Errorf("existing %s differs; use Fleet review instead", b.Package)
 			}
@@ -139,13 +169,75 @@ func applySetupPins(a ADB, r setupRequest, serial string, preview bool, log logg
 			return fmt.Errorf("verify household install of %s", b.Package)
 		}
 		log("  + Verified household %s build %d", b.Package, b.Version)
+		if b.Package == matchLauncher {
+			do := func(_ string, args ...string) error {
+				if !same() {
+					return errors.New("TV identity changed during onboarding")
+				}
+				out, err := a.sh(args...)
+				if err != nil || strings.Contains(out, "Error") || strings.Contains(out, "Failure") {
+					return errors.New("Android declined launcher setup")
+				}
+				return nil
+			}
+			if err := prepareQLauncher(a, matchLauncher, do, log); err != nil {
+				return err
+			}
+			if err := forceHome(a, matchLauncher, do, false, "qlauncher", log); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
 func pinName(pkg string) string {
+	if pkg == siloPackage {
+		return "Silo"
+	}
+	if pkg == portableApps["electriceel"] {
+		return "YouTube"
+	}
 	if pkg == matchLauncher {
 		return "QLauncher"
 	}
 	return "TumbleTV"
+}
+
+func confirmedPlayerPin(a ADB, key string) bool {
+	ledgerMu.Lock()
+	p, err := readLedger()
+	ledgerMu.Unlock()
+	if err != nil {
+		return false
+	}
+	builds, e := setupPins(p, setupRequest{Baseline: key, ChanMesh: &setupLiveTV{}})
+	if e != nil || len(builds) != 1 {
+		return false
+	}
+	b := builds[0]
+	_, hash := apkOnTV(a, b.Package)
+	return hash == b.Digest && installedVersionCode(a, b.Package) == b.Version && fileSHA256(b.path) == hash && verifiedSigner(b.path) != ""
+}
+
+func verifySetupHome(a ADB, box BoxRecord, r setupRequest, log logger) error {
+	if box.Serial == "" || adbDeviceSerial(a) != box.Serial {
+		return errors.New("verify setup identity")
+	}
+	if !stockFallback(a) || !managedHomeRoute(a, resolvedHomePackage(a), matchLauncher) {
+		return errors.New("review stock fallback and Home routing")
+	}
+	if foregroundPackage(a) != matchLauncher && localHold(a, "tv.vanilla.live") == "" && adbDeviceSerial(a) == box.Serial {
+		foregroundHome(a)
+	}
+	g := goldenSpec{Theme: *r.Theme, Tiles: r.Tiles}
+	for n := 0; n < 3; n++ {
+		v, e := visibleLayout(a, box, g)
+		if e == nil && layoutPass(v, r.Theme.Clock, true) {
+			log("  + Verified Home route, stock fallback, 24 sp clock and %d visible apps", v.Visible)
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return errors.New("verify visible Home order and clock; no apps were removed")
 }
