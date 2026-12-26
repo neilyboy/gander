@@ -105,6 +105,23 @@ func inputText(a ADB, value string, password bool) error {
 	return err
 }
 
+func siloHideKeyboard(a ADB) {
+	out, err := a.sh("dumpsys", "input_method")
+	if err == nil && strings.Contains(out, "mInputShown=true") {
+		uiKey(a, "KEYCODE_BACK", 900*time.Millisecond)
+	}
+}
+
+func siloButton(a ADB, label string) bool {
+	nodes, err := dumpUINodes(a)
+	if err != nil {
+		return false
+	}
+	return uiTapNode(a, uiFind(nodes, func(n uiNode) bool {
+		return n.Package == siloPackage && textIs(label)(n) && !strings.Contains(n.Class, "EditText")
+	}), 1200*time.Millisecond)
+}
+
 func siloField(a ADB, placeholder string) bool {
 	nodes, err := dumpUINodes(a)
 	if err != nil {
@@ -157,8 +174,8 @@ func signInSilo(a ADB, s siloLogin, log logger) error {
 		return warningErr("Silo is already signed in or shows an unfamiliar screen. Sign out on the TV, choose Enter server address, then Apply Silo only. Saved details were not changed")
 	}
 	if textIs("Enter server address")(*first) {
-		if !uiNavigateToText(a, "Enter server address", 8) {
-			uiTapNode(a, first, 1500*time.Millisecond)
+		if !siloButton(a, "Enter server address") {
+			return errors.New("Silo's address button was not available")
 		}
 		if _, n := uiWait(a, textIs("Connect"), 8); n == nil {
 			return errors.New("Silo's address screen did not open")
@@ -177,8 +194,8 @@ func signInSilo(a ADB, s siloLogin, log logger) error {
 	}) == nil {
 		return errors.New("Silo address did not match; no credentials entered")
 	}
-	uiKey(a, "KEYCODE_BACK", 900*time.Millisecond) // closes the on-screen keyboard only
-	if !uiNavigateToText(a, "Connect", 8) && !uiTapText(a, "Connect") {
+	siloHideKeyboard(a)
+	if !siloButton(a, "Connect") {
 		return errors.New("Silo's Connect button was not found")
 	}
 	log("  + server address entered")
@@ -189,13 +206,14 @@ func signInSilo(a ADB, s siloLogin, log logger) error {
 		return errors.New("Silo could not reach that server from this box; check the address and, for a home address, the VPN")
 	}
 	if uiFind(screen, textIs("Username")) == nil {
-		if !uiNavigateToText(a, "Sign in with a password", 10) && !uiTapText(a, "Sign in with a password") {
+		if !siloButton(a, "Sign in with a password") {
 			return errors.New("Silo's password sign-in option could not be opened")
 		}
 		if _, n := uiWait(a, textIs("Username"), 8); n == nil {
 			return errors.New("Silo's sign-in form did not open; password sign-in may be switched off on the server")
 		}
 	}
+	log("  + Silo server reached; password form opened")
 	if !siloField(a, "Username") {
 		return errors.New("Silo's username field was not found")
 	}
@@ -208,17 +226,19 @@ func signInSilo(a ADB, s siloLogin, log logger) error {
 	}) == nil {
 		return errors.New("Silo username did not match; no password entered")
 	}
-	uiKey(a, "KEYCODE_BACK", 900*time.Millisecond)
+	log("  + username field verified")
+	siloHideKeyboard(a)
 	if !siloField(a, "Password") {
 		return errors.New("Silo's password field was not found")
 	}
 	if err := inputText(a, s.Password, true); err != nil {
 		return err
 	}
-	uiKey(a, "KEYCODE_BACK", 900*time.Millisecond)
-	if !uiNavigateToText(a, "Sign in", 8) && !uiTapText(a, "Sign in") {
+	siloHideKeyboard(a)
+	if !siloButton(a, "Sign in") {
 		return errors.New("Silo's Sign in button was not found")
 	}
+	log("  + sign-in submitted once; waiting for the profile picker or home screen")
 	// A spinner or a vanished form is not proof of a successful sign-in.
 	for i := 0; i < 15; i++ {
 		time.Sleep(time.Second)
@@ -229,6 +249,5 @@ func signInSilo(a ADB, s siloLogin, log logger) error {
 			return nil
 		}
 	}
-	_, _ = a.sh("input", "keyevent", "KEYCODE_HOME")
 	return errors.New("could not confirm Silo sign-in; check the TV. Previous saved details were kept")
 }
