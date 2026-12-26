@@ -99,3 +99,12 @@ For an isolated preview set GANDER_PREVIEW=1 with a separate private data folder
 Use All boxes or a group, deselect exceptions and confirm the list. A single job handles boxes sequentially. Stop on first failure is on by default. Turning it off lets remaining boxes continue. Check Operations for failed and skipped targets. Immediate jobs do not retry automatically. Operations logs are held in memory and disappear at restart. Use Fleet plans for durable scheduling.
 
 APK uploads are temporary (256 MiB each, four pending reviews, 15 minutes). A consumed upload is removed after the run. Review only builds you trust. Avoid overlapping older individual Provision and Apps actions with deployments. Keep logs, screenshots, keys, backups and all account data private.
+### Checking a signed launcher update
+
+Set `GANDER_PREVIOUS_APK` to the absolute path of a trusted previous universal APK when running `tools/launcher/build.sh` to check the output automatically. To check an existing build offline, use:
+
+```sh
+sh tools/launcher/verify.sh /trusted/previous.apk ./QLauncher-0.2.0-gander.2-universal.apk
+```
+
+Requires Android SDK build tools (`ANDROID_HOME` or a specific `BUILD_TOOLS` directory), Java, unzip and sha256sum. Both APK signatures must verify, with one matching signer, the expected package and a strictly higher version code. The candidate must contain both ARM architectures and have the matching Gander filename. Compare the printed SHA-256 with the published asset before starting a reference TV pilot. This check does not install or publish anything.

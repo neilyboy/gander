@@ -40,4 +40,7 @@ for apk in app/build/outputs/apk/release/app-*-release.apk; do
   cp "$apk" "$out/QLauncher-$version-gander.$build-$abi.apk"
 done
 echo "Built $version-gander.$build in $out"
+if [ -n "${GANDER_PREVIOUS_APK:-}" ]; then
+  sh "$here/verify.sh" "$GANDER_PREVIOUS_APK" "$out/QLauncher-$version-gander.$build-universal.apk"
+fi
 echo "Review source and signing certificate before publishing the universal APK as a prerelease."
