@@ -419,7 +419,10 @@ func runSetup(r setupRequest, log logger) error {
 			if adbDeviceSerial(a) != normalizedSerial(info.Serial) {
 				return errors.New("box identity changed before Silo sign-in")
 			}
-			if err := prepareSilo(a, *r.Silo, log); err != nil {
+			setupMu.Lock()
+			previous := readSetups()[setupKey(info.Serial)].SiloURL
+			setupMu.Unlock()
+			if err := prepareSilo(a, *r.Silo, previous, log); err != nil {
 				return err
 			}
 			return updateSetup(info.Serial, func(rec *savedSetup) { rec.SiloURL = r.Silo.URL })
@@ -688,6 +691,35 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	m.HandleFunc("POST /api/setup/silo-status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var req struct{ Address string }
+		if decodeBody(r, &req) != nil || strings.TrimSpace(req.Address) == "" {
+			writeErr(w, errors.New("pick a saved box"))
+			return
+		}
+		box, ok := boxByID(normalizeTarget(req.Address))
+		if !ok || normalizedSerial(box.Serial) == "" {
+			writeErr(w, errors.New("pick a verified box"))
+			return
+		}
+		if !bench.TryLock() {
+			writeJSON(w, map[string]string{"screen": "busy"})
+			return
+		}
+		defer bench.Unlock()
+		a, err := connect(box.Address, func(string) {})
+		if err != nil || adbDeviceSerial(a) != normalizedSerial(box.Serial) {
+			writeErr(w, errors.New("could not verify this box"))
+			return
+		}
+		nodes, err := dumpUINodes(a)
+		if err != nil {
+			writeErr(w, errors.New("could not read Silo screen"))
+			return
+		}
+		writeJSON(w, map[string]string{"screen": siloScreen(nodes)})
+	})
 	m.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		state := loadState()

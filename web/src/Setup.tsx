@@ -25,13 +25,31 @@ function Seg({label,value,items,set}:{label:string;value:string;items:readonly (
  return <div className="ctl"><span>{label}</span><div className="seg" role="group" aria-label={label}>{items.map(([v,l])=><button type="button" key={v} aria-pressed={value===v} onClick={()=>set(v)}>{l}</button>)}</div></div>
 }
 
-export function SiloApproval({address}:{address:string}){
+export function SiloApproval({address,target,api,watchUntil=0}:{address:string;target?:string;api?:(path:string,body:any)=>Promise<any>;watchUntil?:number}){
+ const [status,setStatus]=useState('')
+ const [checking,setChecking]=useState(false)
+ async function check(){
+  if(!api||!target||checking)return
+  setChecking(true)
+  try{const r=await api('/api/setup/silo-status',{address:target});setStatus(r.screen)}
+  catch{setStatus('unavailable')}finally{setChecking(false)}
+ }
+ useEffect(()=>{
+  if(!watchUntil||watchUntil<Date.now()||!target||checking||status==='picker'||status==='unavailable'||status==='unknown')return
+  const id=setTimeout(()=>{if(!document.hidden)void check()},8000)
+  const resume=()=>{if(!document.hidden&&Date.now()<watchUntil)void check()}
+  document.addEventListener('visibilitychange',resume)
+  return ()=>{clearTimeout(id);document.removeEventListener('visibilitychange',resume)}
+ },[target,watchUntil,checking,status])
  let url:URL
  try{url=new URL(address)}catch{return null}
  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||address.includes('\\'))return null
- return <div className="ovinfo"><strong>Approve in your browser</strong>
+ return <div className="ovinfo" aria-live="polite">{status==='picker'?<strong>Signed in. Silo’s profile picker was verified on this TV.</strong>:<><strong>Approve in your browser</strong>
   <p>When the TV shows a code, open Silo on <b>{url.host}</b>. Enter the eight digits there and check the TV and matching words before approving. No phone needed.</p>
   <a href={url.origin+'/activate'} target="_blank" rel="noopener noreferrer" style={{color:'inherit',textDecoration:'underline'}}>Open Silo activation in a new tab</a>
+  </>}
+  {target&&api&&<div className="buttonrow"><button type="button" disabled={checking} onClick={check}>{checking?'Checking TV…':'Check Silo sign-in'}</button>
+  {status==='pending'?'Waiting for approval':status==='busy'?'Box setup still running':status==='unknown'?'Leave Silo on the profile picker to verify.':status==='unavailable'?'Unable to verify the TV on this network.':''}</div>}
  </div>
 }
 
@@ -181,7 +199,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
      <p className="muted">Gander sets the server address. Approve the box in Silo from this computer or scan the TV code with your phone. Only Silo handles your login.</p>
      {silo&&<>
       <label>HTTPS server address<input value={siloUrl} onChange={e=>setSiloUrl(e.target.value)} placeholder="https://silo.example.com" inputMode="url" autoComplete="off"/></label>
-      {ready&&<SiloApproval address={siloUrl.trim()}/>}
+      {ready&&<SiloApproval key={target+siloUrl} address={siloUrl.trim()} target={saved?.siloUrl===siloUrl.trim()?target:undefined} api={api}/>}
       <p className="muted">For an account change, sign out in Silo on the TV first. Pairing opens after any requested restart.</p>
       <button type="button" disabled={!opts||busy||!target||!ready} onClick={()=>deploy(true)}>Apply Silo only</button>
       <small>Leaves the home row, tunnel and Live TV alone. No restart.</small>

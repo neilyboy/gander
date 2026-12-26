@@ -79,15 +79,42 @@ func siloButton(a ADB, label string) bool {
 	}), 1200*time.Millisecond)
 }
 
-func prepareSilo(a ADB, s setupSilo, log logger) error {
+func siloPickerTitle(n uiNode) bool {
+	return n.Package == siloPackage && (textIs("Who's watching?")(n) || textIs("Who’s watching?")(n))
+}
+
+func siloScreen(nodes []uiNode) string {
+	has := func(label string) bool {
+		return uiFind(nodes, func(n uiNode) bool { return n.Package == siloPackage && textIs(label)(n) }) != nil
+	}
+	if has("Sign in with a password") || has("Sign in") || has("Enter server address") || has("Username") {
+		return "pending"
+	}
+	if uiFind(nodes, siloPickerTitle) != nil && (has("Manage") || has("Change account") || has("Manage profiles")) {
+		return "picker"
+	}
+	return "unknown"
+}
+
+func keepSilo(previous, requested string, log logger) error {
+	if previous == "" || strings.TrimRight(previous, "/") != strings.TrimRight(requested, "/") {
+		return warningErr("Silo is signed in. The requested server differs or is unverified. Sign out on the TV before changing servers; existing account left alone")
+	}
+	log("  + Silo profile picker visible; keeping the existing sign-in")
+	return nil
+}
+
+func prepareSilo(a ADB, s setupSilo, previous string, log logger) error {
 	if err := s.valid(); err != nil {
 		return err
 	}
 	if ok, err := packageInstalledForUser(a, siloPackage); err != nil || !ok {
 		return errors.New("Silo is not installed on this box")
 	}
+	if nodes, err := dumpUINodes(a); err == nil && siloScreen(nodes) == "picker" {
+		return keepSilo(previous, s.URL, log)
+	}
 	_, _ = a.sh("input", "keyevent", "KEYCODE_WAKEUP")
-	_, _ = a.sh("am", "force-stop", siloPackage)
 	out, err := a.sh("am", "start", "-n", siloPackage+"/.tv.MainTvActivity")
 	if err != nil || strings.Contains(out, "Error") {
 		return errors.New("Silo did not open")
@@ -95,9 +122,15 @@ func prepareSilo(a ADB, s setupSilo, log logger) error {
 	start := func(n uiNode) bool {
 		return n.Package == siloPackage && (textIs("Enter server address")(n) || textIs("Connect")(n))
 	}
-	_, first := uiWait(a, func(n uiNode) bool {
-		return start(n) || (n.Package == siloPackage && (textIs("Change server")(n) || textIs("Add a server")(n)))
+	screen, first := uiWait(a, func(n uiNode) bool {
+		return start(n) || siloPickerTitle(n) || (n.Package == siloPackage && textIs("Change server")(n))
 	}, 12)
+	if siloScreen(screen) == "picker" {
+		return keepSilo(previous, s.URL, log)
+	}
+	if first != nil && siloPickerTitle(*first) {
+		return warningErr("Silo profile screen still loading; no changes made")
+	}
 	if first != nil && !start(*first) {
 		uiTapNode(a, first, time.Second)
 		_, first = uiWait(a, start, 8)
@@ -132,8 +165,8 @@ func prepareSilo(a ADB, s setupSilo, log logger) error {
 	}
 	log("  + server address entered")
 
-	_, next := uiWait(a, func(n uiNode) bool {
-		return n.Package == siloPackage && (textIs("Sign in with a password")(n) || textIs("Username")(n) || textIs("Who's watching?")(n))
+	screen, next := uiWait(a, func(n uiNode) bool {
+		return n.Package == siloPackage && (textIs("Sign in with a password")(n) || textIs("Username")(n) || siloPickerTitle(n))
 	}, 15)
 	if next == nil {
 		return errors.New("Silo sign-in screen not confirmed; check the TV")
@@ -141,7 +174,10 @@ func prepareSilo(a ADB, s setupSilo, log logger) error {
 	if textIs("Username")(*next) {
 		return errors.New("this server shows password-only sign-in; complete it directly in Silo")
 	}
-	if textIs("Who's watching?")(*next) {
+	if siloPickerTitle(*next) {
+		if siloScreen(screen) != "picker" {
+			return warningErr("Silo profile screen still loading; check the TV")
+		}
 		log("  + Silo profile picker visible")
 		return nil
 	}
