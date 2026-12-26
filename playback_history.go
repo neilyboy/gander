@@ -108,6 +108,9 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 	h.Last = now
 	h.Status = r.State
 	h.Next = now + 60
+	if h.Pilot != nil && (r.trial != h.Pilot.Key || now <= h.Pilot.LastSample || now-h.Pilot.LastSample > 90 || r.State != "Video advancing") {
+		h.Pilot.CleanRun = 0
+	}
 	if r.State == "Idle" || r.State == "Unavailable" {
 		h.Next = now + 180
 		return
@@ -118,6 +121,7 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 	}
 	bucket := &h.Hours[len(h.Hours)-1]
 	trial := h.trialBucket(now, r.trial)
+	interrupted := false
 	event := func(label string) { h.Events = append(h.Events, playbackEvent{At: now, Label: label}) }
 	for _, m := range r.marks {
 		if m.ms <= h.LastRetry[m.kind] || retryLabels[m.kind] == "" {
@@ -131,10 +135,14 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 			switch m.kind {
 			case "retry_started":
 				trial.Reconnects++
+				interrupted = true
+			case "retry_ready":
+				trial.Ready++
 			case "retry_avoided":
 				trial.Avoided++
 			case "retry_limit":
 				trial.Limits++
+				interrupted = true
 			}
 		}
 		switch m.kind {
@@ -178,6 +186,18 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 		}
 		if r.EventAge != nil {
 			trial.ErrorSamples++
+			trial.CheckedErrors++
+			at := now - int64(*r.EventAge)
+			if at > h.Pilot.LastErrorAt+5 {
+				trial.ErrorWindows++
+				h.Pilot.LastErrorAt = at
+			}
+		}
+		h.Pilot.LastSample = now
+		if moving && !gap && !interrupted && r.Errors != nil && *r.Errors == 0 && r.Parser != nil && *r.Parser == 0 && r.EventAge == nil {
+			h.Pilot.CleanRun++
+		} else {
+			h.Pilot.CleanRun = 0
 		}
 	}
 	if gap {

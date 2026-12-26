@@ -1,5 +1,7 @@
 # Gander | Fleet rollout edition
 
+In Fleet history, overlapping five-minute log samples are not separate outages. The pilot groups observed error timestamps within five seconds and reports coverage since grouping was enabled. A clean sample requires verified video motion, readable zero error counts, no new reconnect or retry limit, and no observed relay gap. Idle, missing verification and samples more than 90 seconds apart break the streak. Ready after retry is an app signal, not proof of a rendered picture.
+
 Use Workspace or Ctrl/Cmd + K to search local tools. Bookmark #family, #fleet, #plans/history or #plans/sync on the Gander origin. Navigation contains no account or TV identifiers and does not send a remote command. Refreshing restores the section, not an unfinished form. Check TVs reads installed TumbleTV build codes and available storage; below 512 MiB is a review flag, not permission to erase anything. Playing counts only individually mapped rooms.
 
 ## Match household TVs

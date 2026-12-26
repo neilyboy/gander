@@ -6,6 +6,39 @@ import (
 	"testing"
 )
 
+func TestPilotErrorWindowsAndCleanRun(t *testing.T) {
+	const now = int64(1800000000)
+	h := &playbackHistory{Enabled: true}
+	j := &fleetJob{ID: "new", Digest: "sample"}
+	zero := 0
+	r := playbackReport{State: "Video advancing", trial: evidenceKey(j), Errors: &zero, Parser: &zero}
+	for i, age := range []int{4, 65, 124, 6} {
+		r.EventAge = &age
+		h.record(now+int64(i)*60, r)
+	}
+	e := collectEvidence(j, 1, h, now+180)
+	if e.Totals.ErrorWindows != 2 || e.Totals.CheckedErrors != 4 || e.CleanRun != 0 {
+		t.Fatal(e)
+	}
+	r.EventAge = nil
+	h.record(now+240, r)
+	h.record(now+300, r)
+	if collectEvidence(j, 1, h, now+300).CleanRun != 2 || collectEvidence(j, 1, h, now+400).CleanRun != 0 {
+		t.Fatal("stale or missing clean sample")
+	}
+	r.marks = []retryMark{{"retry_started", (now + 360) * 1000}, {"retry_ready", (now + 361) * 1000}}
+	h.record(now+362, r)
+	e = collectEvidence(j, 1, h, now+362)
+	if e.CleanRun != 0 || e.Totals.Ready != 1 {
+		t.Fatal(e)
+	}
+	h.record(now+422, r)
+	h.record(now+450, playbackReport{State: "Idle"})
+	if collectEvidence(j, 1, h, now+450).CleanRun != 0 {
+		t.Fatal("idle counted")
+	}
+}
+
 func TestPilotSamplesRequireReferenceAndArtifact(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()

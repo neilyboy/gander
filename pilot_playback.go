@@ -4,15 +4,20 @@ import "time"
 
 // A new job testing the same APK must not inherit a previous trial's evidence.
 type pilotWindow struct {
-	Key   string
-	Hours []pilotHour
+	LastErrorAt, LastSample int64
+	CleanRun                int
+	Key                     string
+	Hours                   []pilotHour
 }
 type pilotHour struct {
+	ErrorWindows, CheckedErrors, Ready                                           int
 	At                                                                           int64
 	Moving, Still, Unknown, ErrorSamples, RelayGaps, Reconnects, Avoided, Limits int
 	FirstMoving, LastMoving                                                      int64
 }
 type pilotEvidence struct {
+	CleanRun   int
+	LastSample int64
 	Job        string
 	Version    int64
 	Monitoring bool
@@ -80,6 +85,12 @@ func collectEvidence(j *fleetJob, version int64, h *playbackHistory, now int64) 
 		return e
 	}
 	t := &e.Totals
+	if h.Pilot.LastSample > now-7*86400 && h.Pilot.LastSample <= now {
+		e.LastSample = h.Pilot.LastSample
+		if h.Enabled && now-e.LastSample <= 90 {
+			e.CleanRun = h.Pilot.CleanRun
+		}
+	}
 	for _, v := range h.Pilot.Hours {
 		if v.At <= now-7*86400 || v.At > now {
 			continue
@@ -88,6 +99,9 @@ func collectEvidence(j *fleetJob, version int64, h *playbackHistory, now int64) 
 		t.Still += v.Still
 		t.Unknown += v.Unknown
 		t.ErrorSamples += v.ErrorSamples
+		t.ErrorWindows += v.ErrorWindows
+		t.CheckedErrors += v.CheckedErrors
+		t.Ready += v.Ready
 		t.RelayGaps += v.RelayGaps
 		t.Reconnects += v.Reconnects
 		t.Avoided += v.Avoided
