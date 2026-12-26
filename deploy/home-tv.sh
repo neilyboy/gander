@@ -5,8 +5,8 @@ umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 ROOT=/opt/home-tv
-GANDER=203709a0318dfc4b41b5c1b9e66efbc4cfee0c08
-MESH=773a94d2a4905dca0423f87811509f31cb381249
+GANDER=75a5e267dfbdce6419c4f6431182e51081d37c74
+MESH=46c3d8cb6a4964c2a7efac85a521063b86d62abb
 die(){ echo "Home TV: $*" >&2; exit 1; }
 usage(){ echo 'sudo bash home-tv.sh [install|check|backup|stop|start|plan|restore] [--lan PRIVATE_IPV4] [--endpoint VPN_DNS_OR_IPV4] [--archive TRUSTED_FILE]'; }
 action=install; lan=; endpoint=; archive=
