@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"encoding/json"
+	"errors"
+	"time"
+)
 
 // A new job testing the same APK must not inherit a previous trial's evidence.
 type pilotWindow struct {
@@ -18,6 +22,7 @@ type pilotHour struct {
 	FirstMoving, LastMoving                                                      int64
 }
 type pilotEvidence struct {
+	ReviewID     string
 	ParserSeenAt int64  `json:",omitempty"`
 	Reader       string `json:",omitempty"`
 	CleanRun     int
@@ -138,5 +143,32 @@ func reviewEvidence(p planState) *pilotEvidence {
 		return nil
 	}
 	e := collectEvidence(j, p.Builds[j.Digest].Version, book[setupKey(j.Targets[0].Serial)], time.Now().Unix())
+	e.ReviewID = playbackReviewID(j, e)
 	return &e
+}
+
+// A stale confirmation must not queue the fleet after an interruption.
+// Ordinary advancing frames need not invalidate an open confirmation.
+func playbackReviewID(j *fleetJob, e pilotEvidence) string {
+	e.ReviewID, e.LastSample, e.CleanRun = "", 0, 0
+	e.Totals.LastMoving = 0
+	if e.Totals.Moving > 0 {
+		e.Totals.Moving = 1
+	}
+	ids := make([]string, len(j.Targets))
+	for i, target := range j.Targets {
+		ids[i] = target.ID
+	}
+	raw, _ := json.Marshal([]any{j.ID, j.Digest, j.PilotKey, ids, e})
+	return setupKey("playback-review:" + string(raw))
+}
+
+func checkPlaybackApproval(j *fleetJob, e *pilotEvidence, reviewID string) error {
+	if j.PilotKey == "" || j.PilotApp != "" {
+		return nil
+	}
+	if e == nil || e.Job != j.ID || reviewID == "" || e.ReviewID != reviewID {
+		return errors.New("Playback evidence changed or is unavailable. Refresh Fleet history and review the reference TV again")
+	}
+	return nil
 }

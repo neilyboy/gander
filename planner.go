@@ -45,6 +45,7 @@ type jobTarget struct {
 	Attempts                int
 }
 type planRequest struct {
+	ReviewID                               string
 	Independent                            bool
 	Action, ID, Title, Mode, Digest, Token string
 	Revision                               int64
@@ -416,6 +417,11 @@ func registerPlanner(mux *http.ServeMux) {
 					} else if j.Status == "review" {
 						if j.PilotKey != "" && (p.Golden == nil || p.Golden.Key != j.PilotKey || len(j.Targets) < 2 || j.Targets[0].ID != p.Golden.Reference || j.Targets[0].State != "done") {
 							return errors.New("Pilot baseline changed; cancel and review")
+						}
+						if j.PilotKey != "" && j.PilotApp == "" {
+							if err := checkPlaybackApproval(j, reviewEvidence(*p), req.ReviewID); err != nil {
+								return err
+							}
 						}
 						j.Status = "queued"
 						j.Canary = false

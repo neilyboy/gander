@@ -898,7 +898,7 @@ function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;se
 }
 
 type FleetJob={PilotKey?:string;Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
-type Evidence={Job:string;Version:number;Monitoring:boolean;CleanRun:number;LastSample:number;ParserSeenAt?:number;Reader?:string;Totals:{Moving:number;Still:number;Unknown:number;ErrorSamples:number;ErrorWindows:number;CheckedErrors:number;Ready:number;RelayGaps:number;Reconnects:number;Avoided:number;Limits:number;FirstMoving:number;LastMoving:number}}
+type Evidence={ReviewID:string;Job:string;Version:number;Monitoring:boolean;CleanRun:number;LastSample:number;ParserSeenAt?:number;Reader?:string;Totals:{Moving:number;Still:number;Unknown:number;ErrorSamples:number;ErrorWindows:number;CheckedErrors:number;Ready:number;RelayGaps:number;Reconnects:number;Avoided:number;Limits:number;FirstMoving:number;LastMoving:number}}
 type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[];Evidence?:Evidence}
 function PilotReadings({e,room}:{e:Evidence;room:string}){
  const t=e.Totals
@@ -956,6 +956,22 @@ function Plans({state,selected,notify,initial}:{state:AppState;selected:string;i
   if(busy)return;wait(true)
   try{await api('/api/plans',payload);await load();return true}catch(e){fail((e as Error).message);return false}finally{wait(false)}
  }
+ function approve(j:FleetJob){
+  const e=data.Evidence?.Job===j.ID?data.Evidence:undefined
+  const rooms=j.Targets.slice(1).filter(t=>t.State!=='done').map(t=>state.boxes.find(b=>b.id===t.ID)?.name||'Unnamed TV')
+  const lines=[j.Title]
+  if(e){
+   const t=e.Totals
+   if(!e.Monitoring)lines.push('Monitoring is paused.')
+   if(!t.Moving)lines.push('No verified moving video recorded for this candidate.')
+   lines.push('Reconnects: '+t.Reconnects+' · Retry limits: '+t.Limits+' · Error samples: '+t.ErrorSamples,
+    'Still samples: '+t.Still+' · Login gap samples: '+t.RelayGaps)
+   if(e.ParserSeenAt)lines.push('Parser alert: '+(e.Reader||'Reader unidentified'))
+   lines.push('Confirm you checked video, audio, navigation and recovery on the reference TV.')
+  }else lines.push('First TV verified?')
+  lines.push('Continue to '+rooms.length+' remaining TV(s): '+rooms.join(', ')+'?')
+  if(confirm(lines.join('\n')))post({Action:'approve',ID:j.ID,ReviewID:e?.ReviewID})
+ }
  async function submit(){
   const at=start?new Date(start):new Date()
   if(isNaN(+at)||+at<Date.now()-60000){fail('Choose a future start or leave it blank for now.');return}
@@ -1010,7 +1026,7 @@ function Plans({state,selected,notify,initial}:{state:AppState;selected:string;i
  {data.Evidence?.Job===j.ID&&<PilotReadings e={data.Evidence} room={state.boxes.find(b=>b.id===j.Targets[0]?.ID)?.name||'Reference TV'}/>}
  {j.Targets.map((t,i)=><div key={t.ID} className="target"><b>{state.boxes.find(b=>b.id===t.ID)?.name||t.ID}</b> · {t.State} · {t.Attempts} {t.Attempts===1?'attempt':'attempts'}<small>{t.Note}{t.State==='waiting'&&j.Status==='queued'&&(!j.Canary||i===0)?' · eligible '+date(t.Next):''}</small>
  {j.PilotKey&&j.Status==='queued'&&(!j.Canary||i===0)&&t.State==='waiting'&&t.Attempts>0&&Date.parse(t.Next)>Date.now()&&<button disabled={busy} onClick={()=>post({Action:'retry-pilot',ID:j.ID,Boxes:[t.ID]})}>Retry now</button>}</div>)}
- <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>confirm((data.Evidence?.Job===j.ID&&!data.Evidence.Totals.Moving?'No verified moving video recorded for this candidate. ':'')+'First TV verified? Continue to the remaining targets?')&&post({Action:'approve',ID:j.ID})}>Approve remaining boxes</button>}
+ <div className="buttonrow">{j.Status==='review'&&<button disabled={busy} className="primary" onClick={()=>approve(j)}>Approve remaining boxes</button>}
  {['queued','review'].includes(j.Status)&&<button className="danger" disabled={busy} onClick={()=>confirm('Cancel remaining work? Completed installs stay in place.')&&post({Action:'cancel',ID:j.ID})}>Cancel remaining</button>}</div></div>)}</>}
  {tab==='TV sync'&&<section className="card"><div className="cardhead"><h2>ChanMesh requests</h2><button onClick={async()=>{try{check(await api('/api/plans/status'));fail('')}catch(e){check({});fail((e as Error).message)}}}>Check status</button></div>
  <p>Per login since ChanMesh restarted. A request does not prove a guide appeared on screen. Shared mappings combine TVs.</p>

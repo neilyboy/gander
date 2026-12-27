@@ -6,6 +6,42 @@ import (
 	"testing"
 )
 
+func TestPlaybackApprovalTracksRiskNotNormalProgress(t *testing.T) {
+	j := &fleetJob{ID: "pilot", PilotKey: "base", Digest: "apk", Targets: []jobTarget{{ID: "first"}, {ID: "next"}}}
+	e := pilotEvidence{Monitoring: true, Job: j.ID, Version: 7, Totals: pilotHour{Moving: 2, FirstMoving: 10, LastMoving: 70}}
+	id := playbackReviewID(j, e)
+	e.ReviewID = id
+	e.CleanRun, e.LastSample, e.Totals.Moving, e.Totals.LastMoving = 3, 130, 3, 130
+	if playbackReviewID(j, e) != id || checkPlaybackApproval(j, &e, id) != nil {
+		t.Fatal("normal playback invalidated approval")
+	}
+	for _, change := range []func(*pilotEvidence){
+		func(v *pilotEvidence) { v.Totals.Reconnects++ },
+		func(v *pilotEvidence) { v.Totals.Limits++ },
+		func(v *pilotEvidence) { v.Totals.Still++ },
+		func(v *pilotEvidence) { v.Totals.RelayGaps++ },
+		func(v *pilotEvidence) { v.Totals.ErrorSamples++ },
+		func(v *pilotEvidence) { v.ParserSeenAt = 100 },
+		func(v *pilotEvidence) { v.Monitoring = false },
+		func(v *pilotEvidence) { v.Totals = pilotHour{} },
+	} {
+		updated := e
+		change(&updated)
+		updated.ReviewID = playbackReviewID(j, updated)
+		if checkPlaybackApproval(j, &updated, id) == nil {
+			t.Fatal("stale approval accepted")
+		}
+	}
+	j.Targets[1].ID = "other"
+	if playbackReviewID(j, e) == id || checkPlaybackApproval(j, nil, id) == nil || checkPlaybackApproval(j, &e, "") == nil {
+		t.Fatal("missing evidence or changed rollout accepted")
+	}
+	j.PilotApp = "gander-launcher"
+	if checkPlaybackApproval(j, nil, "") != nil {
+		t.Fatal("launcher pilots must retain their own checks")
+	}
+}
+
 func TestPilotParserObservationIsScopedAndRedacted(t *testing.T) {
 	const now = int64(1800000000)
 	j := &fleetJob{ID: "pilot", Digest: "sample"}
