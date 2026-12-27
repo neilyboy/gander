@@ -276,6 +276,20 @@ func adbConnectFailed(out string) bool {
 
 func verifyConnectedBoxIdentity(a ADB, savedTarget string) error {
 	rec, ok := boxByID(savedTarget)
+	if !ok || rec.Serial == "" {
+		stateMu.Lock()
+		book, e := readBook()
+		stateMu.Unlock()
+		if e != nil {
+			return e
+		}
+		if len(book.Devices) > 0 {
+			id := adbDeviceSerial(a)
+			if _, found := book.Devices[recipientKey(id)]; id == "" || found {
+				return errors.New("use Friends & Family for recipient devices; household identity not confirmed")
+			}
+		}
+	}
 	if !ok {
 		return nil
 	}

@@ -19,7 +19,7 @@ func TestPlayerFacingChanmeshURLRejectsLoopback(t *testing.T) {
 	}
 }
 
-func TestEnsureChanmeshCredentialRotatesAndPersistsEncrypted(t *testing.T) {
+func TestEnsureChanmeshCredentialCreatesAndPersistsEncrypted(t *testing.T) {
 	old := dataDir
 	dataDir = t.TempDir()
 	defer func() { dataDir = old }()
@@ -36,8 +36,8 @@ func TestEnsureChanmeshCredentialRotatesAndPersistsEncrypted(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/api/state":
-			_, _ = w.Write([]byte(`{"devices":[{"Username":"living-room"}]}`))
-		case r.URL.Path == "/api/devices/living-room/reset-password":
+			_, _ = w.Write([]byte(`{"devices":[]}`))
+		case r.URL.Path == "/api/devices":
 			var body struct {
 				Password string
 			}

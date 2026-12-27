@@ -1,8 +1,41 @@
 # Gander
 
-**Local-first Android TV fleet control, without the cloud account circus.**
+![Gander: Prepare the boxes](docs/assets/suite.svg)
 
-Gander pairs with Android TV and Google TV boxes over wireless ADB, shows every box at a glance, reversibly removes factory bloat, tracks open-source app releases, installs the right APK for each device, manages reusable configuration backups, and provides browser-based remote control.
+**Gander**  /  [ChanMesh](https://github.com/neilyboy/chanmesh/tree/feat/operations-console)  /  [TumbleTV](https://github.com/neilyboy/tumbletv/tree/feat/gander-look)
+
+Manage a room, a group or the household from one LAN console. Pair Android TVs, choose a Home screen, provision services and roll out verified builds.
+
+**New Ubuntu mini server?** [Install Home TV and prepare recovery](UBUNTU.md) with [the single-server installer](deploy/home-tv.sh). It connects Gander, ChanMesh and wg-easy and stages the signed launcher and player. This is for a fresh machine, not an in-place upgrade.
+
+**[Complete setup: server to first TV](HOUSEHOLD.md)** · [Fleet operations](FLEET.md) · [Build a Slate scene](themes/slate/README.md)
+
+Each app can run independently. Use the [Home TV 1.0 release](https://github.com/neilyboy/gander/releases/tag/home-tv-1.0.0) for the tested combination of server and TV builds.
+
+## Set up a household
+
+1. [Start the services](HOUSEHOLD.md#prepare-the-host) on the trusted LAN. Use separate credentials for the controller, relay administrator and players.
+2. [Connect Gander](HOUSEHOLD.md#connect-gander) to ChanMesh. Leave the VPN manager off unless a box needs remote access.
+3. [Inspect a reference TV](HOUSEHOLD.md#prepare-one-reference-tv). Pair with the temporary code, then connect on the separate debugging port.
+4. [Design the Home row](HOUSEHOLD.md#make-home-and-live-tv-match). Switch between QLauncher and TumbleTV previews. Choose installed apps independently of visible tiles.
+5. [Deploy and verify](HOUSEHOLD.md#deploy-and-prove-the-result). Check the Home fallback, player, guide, optional Silo approval and any travel tunnel.
+6. [Capture the working baseline](HOUSEHOLD.md#repeat-the-setup). Reuse it in another room or schedule a fleet plan. Use [Friends & Family](HOUSEHOLD.md#recipient-handoff) instead for boxes leaving the household.
+7. [Review playback](HOUSEHOLD.md#read-the-evidence) and [test upgrades on one TV](HOUSEHOLD.md#test-a-release-before-promoting-it) before wider deployment.
+
+<details>
+<summary>Playback history, release policy and cleanup limits</summary>
+
+**Playback and release pilots:** In Box setup, open Household playback and select a room. Monitoring samples an already open player without tuning a channel. A still picture may be a pause. The relay describes the login, not a specific TV; packet timing is unavailable when multiple streams share a login. Recent TumbleTV builds report reconnects, avoided retries, ready transitions and exhausted retries. Ready does not prove visible motion. Gander counts observed events once across overlapping checks, by the hour first observed. Missing or rotated logs can leave gaps. Local history retains up to seven days of hourly counts and 60 recent events per room.
+
+Stable GitHub lookups do not fall back to prereleases. For a TumbleTV candidate, capture a household baseline, check the candidate, and pilot it on the reference TV. Gander verifies identity, saves the previous APK locally, checks the installed checksum and waits for review before updating other rooms. Test Home, guide navigation, playback and recovery on the reference TV first. An archived APK is not a backup of app data, and Android may decline a downgrade.
+
+**Household storage cleanup:** In Box setup, turn on factory cleanup, then choose Remove apps to free space. Review the exact list before deploying or saving a profile. Existing profiles remain disable-only. Removal requires one Android user, verified household identity, idle playback, QLauncher in front and a stock Home fallback. Gander saves package states and writable installers locally, not app data. Removal deletes local data for the selected apps. System originals stay on the device; updates and ordinary apps can release writable space. Operations reports the net change, including unrelated background storage activity. After an interruption, inspect the remaining apps before retrying.
+
+**Fleet rollout edition:** Start with [the deployment checklist](FLEET.md). The Deploy tab supports one TV, multiple groups via individual selection, or all saved TVs. The screenshots farther down show the previous interface.
+
+</details>
+
+Gander pairs with Android TV and Google TV boxes over wireless ADB, shows every box at a glance, disables or removes selected extras, tracks open-source app releases, installs compatible APKs, manages reusable configuration backups, and provides browser-based remote control.
 
 The name is intentional: take a gander at every box without walking into the other room.
 

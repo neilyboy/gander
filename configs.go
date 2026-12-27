@@ -331,6 +331,10 @@ func pushConfigArtifact(boxID, appID, name string, log logger) error {
 	if err != nil {
 		return err
 	}
+	return pushConnectedConfig(a, appID, path, log)
+}
+
+func pushConnectedConfig(a ADB, appID, path string, log logger) error {
 	adapter, hasAdapter := configAdapterForApp(appID)
 	remoteDir := "/sdcard/Download/Gander"
 	if hasAdapter && adapter.RemoteDir != "" {

@@ -1,0 +1,14 @@
+diff --git a/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt b/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
+index 09e0d25..3d77ece 100644
+--- a/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
++++ b/app/src/main/java/org/cygnusx1/qlauncher/ui/home/StatusBar.kt
+@@ -93,7 +93,8 @@ fun BoxScope.StatusBar(
+         modifier = Modifier
+             .offset(y = rp(54f))
+             .graphicsLayer { this.alpha = shown }
+-            .testTag("status_bar"),
++            // Local UI evidence only. Expose the configured size, never the clock text.
++            .testTag("status_bar_gander_" + settings[Keys.Clock.size]),
+         content = {
+             // The icons container colour is one pill behind all the buttons, its ends round over
+             // the first and last button. It only paints: the buttons sit where they always did.

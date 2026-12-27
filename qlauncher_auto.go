@@ -15,17 +15,20 @@ import (
 )
 
 type uiNode struct {
-	Text      string
-	Class     string
-	Bounds    string
-	Clickable bool
-	Focusable bool
-	Focused   bool
+	Description string
+	Package     string
+	Password    bool
+	ID          string
+	Text        string
+	Class       string
+	Bounds      string
+	Clickable   bool
+	Focusable   bool
+	Focused     bool
 }
 
 func dumpUINodes(a ADB) ([]uiNode, error) {
-	_, _ = a.sh("uiautomator", "dump", "/sdcard/qlauncher-ui.xml")
-	out, err := a.sh("cat", "/sdcard/qlauncher-ui.xml")
+	out, err := a.sh("sh", "-c", `f=$(mktemp /data/local/tmp/gander-ui.XXXXXX) || exit 1; trap 'rm -f "$f"' EXIT; uiautomator dump "$f" >/dev/null && cat "$f"`)
 	if err != nil {
 		return nil, err
 	}
@@ -50,8 +53,16 @@ func dumpUINodes(a ADB) ([]uiNode, error) {
 		var n uiNode
 		for _, at := range se.Attr {
 			switch at.Name.Local {
+			case "content-desc":
+				n.Description = at.Value
+			case "package":
+				n.Package = at.Value
+			case "password":
+				n.Password = at.Value == "true"
 			case "text":
 				n.Text = at.Value
+			case "resource-id":
+				n.ID = at.Value
 			case "class":
 				n.Class = at.Value
 			case "bounds":
@@ -286,7 +297,25 @@ func uiTexts(nodes []uiNode) string {
 	return strings.ToLower(strings.Join(parts, "\n"))
 }
 
-// completeQLauncherFirstRun walks QLauncher 0.1.3's TV onboarding with DPAD
+func firstRunTitle(nodes []uiNode, pkg string) string {
+	for _, n := range nodes {
+		if n.Package == pkg && !n.Password && strings.TrimPrefix(n.ID, pkg+":id/") == "first_run_title" {
+			return strings.ToLower(strings.TrimSpace(n.Text))
+		}
+	}
+	return ""
+}
+func firstRunDirection(title string) string {
+	switch title {
+	case "allow notification access?", "send anonymous crash and error reports?":
+		return "DPAD_RIGHT"
+	case "welcome!", "your new superpowers", "let's get accessible", "if i may…", "if i may...", "make qlauncher your home screen", "time to start!":
+		return "DPAD_LEFT"
+	}
+	return ""
+}
+
+// completeQLauncherFirstRun walks QLauncher TV onboarding with DPAD
 // input. Optional permissions and crash reporting are declined; QLauncher's own
 // accessibility service is enabled separately so the Home override remains the
 // safe path that does not touch stock Home or Wi-Fi ownership.
@@ -296,7 +325,17 @@ func completeQLauncherFirstRun(a ADB, pkg string, log logger) error {
 	for step := 0; step < 16; step++ {
 		nodes, err := dumpUINodes(a)
 		if err != nil {
-			return err
+			time.Sleep(time.Second)
+			continue
+		}
+		if title := firstRunTitle(nodes, pkg); title != "" {
+			direction := firstRunDirection(title)
+			if direction == "" || foregroundPackage(a) != pkg {
+				return fmt.Errorf("check launcher welcome screen before retrying")
+			}
+			uiKey(a, direction, 250*time.Millisecond)
+			uiKey(a, "DPAD_CENTER", 900*time.Millisecond)
+			continue
 		}
 		text := uiTexts(nodes)
 		switch {
@@ -334,6 +373,10 @@ func prepareQLauncher(a ADB, pkg string, do func(string, ...string) error, log l
 }
 
 func qlauncherCapture(ip string, log logger) error {
+	return captureHomeBackup(ip, "", "", log)
+}
+
+func captureHomeBackup(ip, expectedSerial, expectedPackage string, log logger) error {
 	adapter, ok := configAdapterForAutomation("qlauncher")
 	if !ok {
 		return fmt.Errorf("no enabled config adapter uses QLauncher automation")
@@ -346,6 +389,9 @@ func qlauncherCapture(ip string, log logger) error {
 		return err
 	}
 	pkg := packageContaining(a, adapter.PackageMatch)
+	if expectedSerial != "" && (adbDeviceSerial(a) != expectedSerial || pkg != expectedPackage || foregroundPackage(a) != pkg) {
+		return fmt.Errorf("launcher or TV changed before backup")
+	}
 	if pkg == "" {
 		return fmt.Errorf("%s is not installed", adapter.Name)
 	}
@@ -406,13 +452,26 @@ func qlauncherCapture(ip string, log logger) error {
 		return err
 	}
 	local := filepath.Join(configsDir(adapter.AppID), cleanArtifactName(created))
+	if expectedSerial != "" {
+		local = filepath.Join(configsDir(adapter.AppID), "baseline-"+randHex(8)+"-"+cleanArtifactName(created))
+	}
 	remote := remoteDir + "/" + created
 	if out, err := a.run(5*time.Minute, "pull", remote, local); err != nil {
 		return fmt.Errorf("pulling export: %v %s", err, strings.TrimSpace(out))
 	}
 	_ = os.Chmod(local, 0o600)
+	if expectedSerial != "" {
+		hash, err := a.sh("sha256sum", remote)
+		fields := strings.Fields(hash)
+		if err != nil || len(fields) == 0 || !digestPattern.MatchString(fields[0]) || fields[0] != fileSHA256(local) || adbDeviceSerial(a) != expectedSerial {
+			return fmt.Errorf("export verification failed")
+		}
+	}
 	if err := saveArtifactPassword(local, password); err != nil {
 		return err
+	}
+	if expectedSerial != "" && readArtifactPassword(local) != password {
+		return fmt.Errorf("backup metadata unavailable")
 	}
 	uiKey(a, "KEYCODE_BACK", 250*time.Millisecond)
 	log("Captured %s and stored its generated import password encrypted locally.", created)

@@ -20,11 +20,13 @@ import (
 )
 
 type ghAsset struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
 }
 
 type ghRelease struct {
+	Draft      bool      `json:"draft"`
 	Tag        string    `json:"tag_name"`
 	Prerelease bool      `json:"prerelease"`
 	Assets     []ghAsset `json:"assets"`
@@ -46,6 +48,10 @@ var releaseCache = struct {
 
 var downloadFileMu sync.Mutex
 
+func gamingReady(sdk string, abi string, free int64) bool {
+	level, err := strconv.Atoi(strings.TrimSpace(sdk))
+	return err == nil && level >= 28 && (abi == "arm64-v8a" || abi == "armeabi-v7a") && free >= 1536
+}
 func catalogAppByID(id string) (CatalogApp, bool) {
 	for _, app := range loadState().Catalog {
 		if app.ID == id {
@@ -79,6 +85,16 @@ func githubJSON(url string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
+func stableRelease(r ghRelease, err error) (ghRelease, error) {
+	if err != nil {
+		return ghRelease{}, err
+	}
+	if r.Draft || r.Prerelease || r.Tag == "" || len(r.Assets) == 0 || candidateTag.MatchString(r.Tag) {
+		return ghRelease{}, errors.New("no published stable release with assets; use the candidate pilot for prereleases")
+	}
+	return r, nil
+}
+
 func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 	if repo == "" {
 		return ghRelease{}, errors.New("no GitHub repository configured")
@@ -107,7 +123,7 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 				break
 			}
 			for _, candidate := range all {
-				if candidate.Prerelease {
+				if candidate.Prerelease && !candidate.Draft {
 					r = candidate
 					found = true
 					break
@@ -119,18 +135,8 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 		}
 	} else {
 		err := githubJSON("https://api.github.com/repos/"+repo+"/releases/latest", &r)
-		if err != nil || len(r.Assets) == 0 {
-			var all []ghRelease
-			if err2 := githubJSON("https://api.github.com/repos/"+repo+"/releases?per_page=1", &all); err2 != nil {
-				if err != nil {
-					return r, err
-				}
-				return r, err2
-			}
-			if len(all) == 0 {
-				return r, errors.New("no GitHub releases")
-			}
-			r = all[0]
+		if _, err = stableRelease(r, err); err != nil {
+			return ghRelease{}, err
 		}
 	}
 	releaseCache.Lock()
@@ -140,6 +146,13 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 }
 
 func latestReleaseForApp(app CatalogApp) (ghRelease, error) {
+	if pin, ok := suitePin(app); ok {
+		return ghRelease{Tag: pin.tag, Prerelease: true, Assets: []ghAsset{{Name: pin.file, URL: pin.url(), Digest: "sha256:" + pin.sha}}}, nil
+	}
+	return publishedReleaseForApp(app)
+}
+
+func publishedReleaseForApp(app CatalogApp) (ghRelease, error) {
 	if app.DirectURL != "" {
 		return ghRelease{Tag: "direct", Assets: []ghAsset{{Name: filepath.Base(strings.Split(app.DirectURL, "?")[0]), URL: app.DirectURL}}}, nil
 	}
@@ -222,6 +235,13 @@ func catalogStatuses() []CatalogStatus {
 }
 
 func downloadFile(url, dir string) (string, error) {
+	if os.Getenv("GANDER_SUITE") == "1" {
+		for _, p := range suitePackages {
+			if p.url() == url {
+				return p.checked()
+			}
+		}
+	}
 	downloadFileMu.Lock()
 	defer downloadFileMu.Unlock()
 
@@ -298,12 +318,16 @@ func extractAPKFromZip(path string) (string, error) {
 }
 
 func fileSHA256(path string) string {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("%x", sum)
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 func apkPackageName(path string) string {
@@ -435,6 +459,13 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 			log("  skipping disabled catalog entry %s", app.Name)
 			continue
 		}
+		if id == "cannoli" && !dryRun {
+			sdk, _ := a.sh("getprop", "ro.build.version.sdk")
+			df, _ := a.sh("df", "-k", "/data")
+			if !gamingReady(sdk, abi, freeMiB(df)) || app.Repo != "CannoliHQ/cannoli" || app.DirectURL != "" || app.Prerelease {
+				return installed, errors.New("Cannoli requires Android 9+, ARM, 1.5 GiB free and the official stable catalog source")
+			}
+		}
 		rel, err := latestReleaseForApp(app)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", app.Name, err))
@@ -467,11 +498,23 @@ func installCatalogApps(a ADB, ids []string, dryRun bool, forceBuild bool, log l
 			}
 		}
 		pkg := app.PackageName
-		if detected := apkPackageName(path); detected != "" {
+		detected := apkPackageName(path)
+		if app.HomeTile && (detected == "" || detected != pkg) {
+			return installed, errors.New("Home tile APK does not match the approved package")
+		}
+		newHash := fileSHA256(path)
+		if id == "cannoli" && (detected != "dev.cannoli.scorza" || rel.Prerelease || !strings.HasPrefix(asset.URL, "https://github.com/CannoliHQ/cannoli/releases/download/") || len(newHash) != 64 || asset.Digest != "sha256:"+newHash) {
+			return installed, errors.New("Cannoli release identity or digest not verified")
+		}
+		if id == "tiviate" && !verifiedTiviate(app, rel, *asset, detected, newHash) {
+			failures = append(failures, "Tiviate: official stable APK verification failed")
+			log("  ! skipped Tiviate: check release, package ID and SHA-256")
+			continue
+		}
+		if detected != "" {
 			pkg = detected
 			learnPackageName(app.ID, detected)
 		}
-		newHash := fileSHA256(path)
 		if pkg != "" {
 			newVersion := apkVersionCode(path)
 			installedVersion := installedVersionCode(a, pkg)

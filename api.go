@@ -13,7 +13,11 @@ import (
 )
 
 func decodeBody(r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 8<<20)).Decode(v)
+	limit := int64(8 << 20)
+	if _, ok := v.(*familyRequest); ok {
+		limit = 14 << 20
+	}
+	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit)).Decode(v)
 }
 
 func encodeRFC5987(value string) string {
@@ -69,6 +73,12 @@ func rememberInspectedBox(info BoxInfo) error {
 		Android: info.Android, SDK: info.SDK, Serial: info.Serial, ABI: info.ABI, Family: info.Family,
 		UpdatedAt: time.Now().UnixMilli(), LastSeen: time.Now().UnixMilli(),
 	}
+	for _, existing := range loadState().Boxes {
+		if existing.Serial != "" && existing.Serial == info.Serial && existing.Name != "" {
+			rec.Name = existing.Name
+			break
+		}
+	}
 	return upsertBox(rec)
 }
 
@@ -99,9 +109,22 @@ func (b BoxInfo) NameOrFallback() string {
 }
 
 func registerAPI(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/boxes/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Box, Address string }
+		if decodeBody(r, &q) != nil || q.Box == "" || q.Address == "" {
+			writeErr(w, errors.New("choose a saved TV and its current connect address"))
+			return
+		}
+		opJSON(w, startOperation("reconnect-box", func(log logger) error { return reconnectSaved(q.Box, q.Address, log) }))
+	})
+	registerStudio(mux)
+	registerFamily(mux)
+	registerSetup(mux)
+	registerPlanner(mux)
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		s := loadState()
 		s.ChanMesh.Password = ""
+		s.VPN.Password = ""
 		for key, cred := range s.DeviceCredentials {
 			cred.Password = ""
 			s.DeviceCredentials[key] = cred
@@ -139,6 +162,7 @@ func registerAPI(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /api/boxes/pair", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		var body struct {
 			Pair string `json:"pair"`
 			Code string `json:"code"`
@@ -147,12 +171,21 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
-		out, err := pair(body.Pair, body.Code)
-		if err != nil {
-			writeErr(w, err)
+		addr, err := familyAddress(body.Pair, nil)
+		if err != nil || !strings.Contains(body.Pair, ":") || len(body.Code) != 6 || strings.Trim(body.Code, "0123456789") != "" {
+			writeErr(w, errors.New("use the private pairing IP, port and six digits shown on the TV"))
 			return
 		}
-		writeJSON(w, map[string]string{"result": out})
+		if !bench.TryLock() {
+			writeErr(w, errAuditBusy)
+			return
+		}
+		defer bench.Unlock()
+		if _, err := pair(addr, body.Code); err != nil {
+			writeErr(w, errors.New("pairing failed; reopen the TV pairing screen and try again"))
+			return
+		}
+		writeJSON(w, map[string]string{"result": "Paired"})
 	})
 
 	mux.HandleFunc("POST /api/boxes/connect", func(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +309,10 @@ func registerAPI(mux *http.ServeMux) {
 			writeErr(w, errors.New("box required"))
 			return
 		}
+		if body.Action == "tumble-tab" && (len(targets) != 1 || !playerTab(body.Value)) {
+			writeErr(w, errors.New("choose one TV and a supported section"))
+			return
+		}
 		op := startOperation("remote-control", func(log logger) error {
 			for _, box := range targets {
 				if err := fleetControl(box, body.Action, body.Value, log); err != nil {
@@ -291,6 +328,10 @@ func registerAPI(mux *http.ServeMux) {
 		var opts ProvisionOpts
 		if err := decodeBody(r, &opts); err != nil {
 			writeErr(w, err)
+			return
+		}
+		if _, ok := boxByID(opts.IP); !ok {
+			writeErr(w, errors.New("select a saved box or use Family setup"))
 			return
 		}
 		op := startOperation("provision-box", func(log logger) error { return provision(opts, log) })
@@ -327,6 +368,14 @@ func registerAPI(mux *http.ServeMux) {
 			app.ID = cleanID(app.Name)
 		}
 		app.ID = cleanID(app.ID)
+		if app.HomeTile && homePackages[app.ID] == "" {
+			check := app
+			check.Enabled = true
+			if tilePackage(app.ID, []CatalogApp{check}) == "" {
+				writeErr(w, errors.New("use a unique non-launcher app ID and a valid Android package for Home"))
+				return
+			}
+		}
 		if app.Repo == "" && app.DirectURL == "" {
 			writeErr(w, errors.New("GitHub repository or direct APK URL required"))
 			return
@@ -488,21 +537,7 @@ func registerAPI(mux *http.ServeMux) {
 		opJSON(w, op)
 	})
 
-	mux.HandleFunc("POST /api/apk/install", func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(512 << 20); err != nil {
-			writeErr(w, err)
-			return
-		}
-		box := r.FormValue("box")
-		file, header, err := r.FormFile("file")
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		defer file.Close()
-		op := startOperation("install-uploaded-apk", func(log logger) error { return installUploadedAPK(box, header.Filename, file, log) })
-		opJSON(w, op)
-	})
+	registerRollouts(mux)
 
 	mux.HandleFunc("GET /api/configs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, listConfigArtifacts()) })
 	mux.HandleFunc("POST /api/configs/upload", func(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,66 @@
+name: Home TV Ubuntu rehearsal
+on:
+  push:
+    branches: [feat/unified-fleet]
+    paths: ['deploy/**', '.github/workflows/home-tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise first-time Docker installation on the disposable runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          test "$RUNNER_OS" = Linux
+          test -z "$(docker ps -aq)"
+          sudo systemctl stop docker.socket docker.service containerd.service
+          packages=$(dpkg-query -W -f='${binary:Package} ${db:Status-Status}\n' | awk '$2=="installed" && $1~/^(docker-ce|docker-ce-cli|docker-compose-plugin|docker-buildx-plugin|containerd.io|docker.io|docker-compose-v2)$/ {print $1}')
+          if [ -n "$packages" ]; then sudo apt-get remove -y $packages; fi
+          ! command -v docker
+      - name: Install on an isolated Ubuntu runner
+        run: sudo bash deploy/home-tv.sh install
+      - name: Exercise real account reuse and disposable VPN peer
+        run: |
+          go test -c -o "$RUNNER_TEMP/rehearse" .
+          sudo env GITHUB_ACTIONS=true HOME_TV_EMPTY_RUNNER=yes HOME_TV_LOCAL_TUNNEL=yes "$RUNNER_TEMP/rehearse" -test.run '^TestIsolatedSuite$' -test.v
+      - name: Verify launcher export and player theme contract
+        run: |
+          sudo docker compose -p home-tv -f /opt/home-tv/compose.json exec -T gander python3 /usr/local/share/gander/themes/slate/slate.py --apps tumbletv --video /suite/ridge-dark.mp4 --out /tmp/Test.qlbackup
+          sudo docker compose -p home-tv -f /opt/home-tv/compose.json exec -T gander python3 - <<'PY'
+          import zipfile,json
+          with zipfile.ZipFile('/tmp/Test.qlbackup') as z:
+              settings=json.loads(z.read('settings.json'))
+              assert settings['clock.left'] and settings['clock.size']==24
+              assert b'tv.vanilla.live' in z.read('apps.json')
+              assert z.getinfo('assets/theme/wallpapers/ridge.mp4').file_size>1000000
+              assert z.testzip() is None
+          PY
+          go test -run '^TestPlayerSceneContract$' .
+      - name: Check idempotence
+        run: |
+          sudo sha256sum /opt/home-tv/{access.json,controller/auth.json,controller/secret.key,compose.json} > "$RUNNER_TEMP/before"
+          sudo bash deploy/home-tv.sh install
+          sudo sha256sum -c "$RUNNER_TEMP/before"
+          test "$(sudo stat -c %a /opt/home-tv/access.json)" = 600
+      - name: Stop and start all three services
+        run: |
+          sudo bash deploy/home-tv.sh stop
+          test -z "$(sudo docker ps -q --filter label=com.docker.compose.project=home-tv)"
+          sudo bash deploy/home-tv.sh start
+      - name: Make and verify a consistent private backup
+        run: |
+          sudo bash deploy/home-tv.sh backup
+          sudo find /var/backups/home-tv -name '*.tar.gz' -type f | grep -q .
+      - name: Restore on an empty target and compare identities
+        run: |
+          archive=$(sudo find /var/backups/home-tv -name '*.tar.gz' -type f | head -1)
+          sudo docker compose -p home-tv -f /opt/home-tv/compose.json down
+          sudo mv /opt/home-tv /opt/previous-install
+          sudo bash deploy/home-tv.sh restore --archive "$archive"
+          sudo sha256sum -c "$RUNNER_TEMP/before"
