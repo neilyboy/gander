@@ -13,7 +13,7 @@ import (
 type suitePackage struct{ repo, pkg, tag, file, sha string }
 
 var suitePackages = map[string]suitePackage{
-	"tumbletv":        {"neilyboy/tumbletv", "tv.vanilla.live", "v0.2.4-rc.7", "TumbleTV-v0.2.4-rc.7.apk", "3d243a32d909aef1399c89eed5c744d1678eedd5289526ae3f33d49618e5eafc"},
+	"tumbletv":        {"neilyboy/tumbletv", "tv.vanilla.live", "v0.2.4", "TumbleTV-v0.2.4.apk", "3d243a32d909aef1399c89eed5c744d1678eedd5289526ae3f33d49618e5eafc"},
 	"gander-launcher": {"neilyboy/qlauncher", "org.cygnusx1.qlauncher", "v0.2.0-gander.2", "QLauncher-0.2.0-gander.2-universal.apk", "5f93aaf4bba98308d887cb459cfc1b9e6280638666d77625eb95349e95af23b9"},
 }
 
