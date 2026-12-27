@@ -5,8 +5,8 @@ umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 ROOT=/opt/home-tv
-GANDER=75a5e267dfbdce6419c4f6431182e51081d37c74
-MESH=46c3d8cb6a4964c2a7efac85a521063b86d62abb
+GANDER=bf03a4a7dabc76fd9407cc896d65a602f91b30ef
+MESH=fc58cc80293cd65fe7f0df6cad7cf8c84fcf3e12
 die(){ echo "Home TV: $*" >&2; exit 1; }
 usage(){ echo 'sudo bash home-tv.sh [install|check|backup|stop|start|plan|restore] [--lan PRIVATE_IPV4] [--endpoint VPN_DNS_OR_IPV4] [--archive TRUSTED_FILE]'; }
 action=install; lan=; endpoint=; archive=
@@ -27,7 +27,7 @@ if [[ $action == restore ]]; then
 elif [[ -n $archive ]]; then die '--archive is only allowed for restore'; fi
 if [[ $action == plan ]]; then
  echo "Ubuntu 24.04 amd64; persistent root: $ROOT; Docker Compose project home-tv"
- echo "Gander $GANDER; ChanMesh $MESH; wg-easy 14; QLauncher gander.2; TumbleTV rc.5"
+ echo "Gander $GANDER; ChanMesh $MESH; wg-easy 14; QLauncher gander.2; TumbleTV rc.7"
  echo 'Private IPv4 TCP 8780/9393, loopback TCP 51821, UDP 51820. No router changes.'
  exit
 fi
@@ -165,7 +165,7 @@ asset(){
  echo "$4  suite/$3" | sha256sum --check -
  chmod 644 "suite/$3"
 }
-asset tumbletv v0.2.4-rc.5 TumbleTV-v0.2.4-rc.5.apk 5278bbcc3b68ce654c0ac80e2d980bd9b082c6b24839c11da3b0dec5c7c50f85
+asset tumbletv v0.2.4-rc.7 TumbleTV-v0.2.4-rc.7.apk 3d243a32d909aef1399c89eed5c744d1678eedd5289526ae3f33d49618e5eafc
 asset qlauncher v0.2.0-gander.2 QLauncher-0.2.0-gander.2-universal.apk 5f93aaf4bba98308d887cb459cfc1b9e6280638666d77625eb95349e95af23b9
 asset gander slate-wallpapers-1 ridge-dark.mp4 17c7a124c6a8257fb2a58100aed3374d400d185dd773eba5857854888763452f
 echo '4/5 Initializing private state and console access'

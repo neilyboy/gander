@@ -1,12 +1,12 @@
 # Home TV | Ubuntu Server installation and recovery
 
-Home TV 1.0 RC2 • Ubuntu Server 24.04 LTS • x86-64
+Home TV 1.0 RC3 • Ubuntu Server 24.04 LTS • x86-64
 
-Compared with RC1, the controller distinguishes repeated observations from separate playback error windows. The relay can supply a clean transport-stream boundary when a compatible player explicitly requests one during recovery. The bundled RC5 player does not request this feature. The launcher and player pins are unchanged.
+RC3 pairs TumbleTV RC7 with ChanMesh transport recovery. When a managed live transport stream has a qualifying parser failure, the player can request a fresh packet boundary without replacing the stream for other viewers. Gander records the most recent recognized parser category, not raw logs. It checks the reviewed warnings and target identities before approving a wider rollout.
 
-**Already running RC1?** Keep your RC1 installer with its backups. RC2 is for a new installation, not an in-place upgrade. Running install against an existing complete suite reuses its images. Restore checks the source versions, so use the installer that produced your archive.
+**Already running RC1 or RC2?** Keep the original installer with its backups. RC3 is for new installations, not an in-place upgrade. Running install against an existing complete suite reuses its images. Restore checks the source versions, so use the installer that produced your archive.
 
-This is the connected release candidate, not a stable player promotion. The server installer builds Gander and ChanMesh from fixed source commits, installs a pinned wg-easy 14 image, caches the signed household TumbleTV RC5 and QLauncher Gander 2 APKs, and preloads Slate Ridge dark. Android apps run on TVs, not on Ubuntu. A blank installation contains no provider, playlist, personal login, signing key, VPN client or enrolled TV.
+This is the connected release candidate, not a stable player promotion. The server installer builds Gander and ChanMesh from fixed source commits, installs a pinned wg-easy 14 image, caches the signed household TumbleTV RC7 and QLauncher Gander 2 APKs, and preloads Slate Ridge dark. Android apps run on TVs, not on Ubuntu. A blank installation contains no provider, playlist, personal login, signing key, VPN client or enrolled TV.
 
 ## Before you format anything
 
@@ -96,11 +96,11 @@ sudo bash home-tv.sh check
 
 ## Release boundaries
 
-The initial household pair is intentionally fixed, not the newest release found online. The suite does not silently promote RC6 or newer candidates. Do not call a build stable based on a server health check. A replacement-host rehearsal verifies server recovery, not offsite service, recipient handoff or hardware playback.
+The initial household pair is intentionally fixed, not the newest release found online. The suite does not silently promote future candidates. Do not call a build stable based on a server health check. A replacement-host rehearsal verifies server recovery, not offsite service, recipient handoff or hardware playback.
 
-- [Gander controller source](https://github.com/neilyboy/gander/tree/75a5e267dfbdce6419c4f6431182e51081d37c74)
-- [ChanMesh relay source](https://github.com/neilyboy/chanmesh/tree/46c3d8cb6a4964c2a7efac85a521063b86d62abb)
-- [TumbleTV signed RC5](https://github.com/neilyboy/tumbletv/releases/tag/v0.2.4-rc.5)
+- [Gander controller source](https://github.com/neilyboy/gander/tree/bf03a4a7dabc76fd9407cc896d65a602f91b30ef)
+- [ChanMesh relay source](https://github.com/neilyboy/chanmesh/tree/fc58cc80293cd65fe7f0df6cad7cf8c84fcf3e12)
+- [TumbleTV signed RC7](https://github.com/neilyboy/tumbletv/releases/tag/v0.2.4-rc.7)
 - [QLauncher Gander 2](https://github.com/neilyboy/qlauncher/releases/tag/v0.2.0-gander.2)
 - [Slate wallpaper assets](https://github.com/neilyboy/gander/releases/tag/slate-wallpapers-1)
 - [wg-easy v14 configuration](https://github.com/wg-easy/wg-easy/blob/v14/src/config.js)
