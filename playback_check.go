@@ -49,6 +49,9 @@ $1+0>1000000000 && $1<=now+1 {seen=1;if($1<now-300)next
 } END{if(seen)print "events",errors+0,parser+0;if(last)print "age",int(now-last);if(kind)print "reader",kind}
 `
 
+// Only these fixed labels may cross from device diagnostics into pilot history.
+var readerNames = [...]string{"", "H.264 video", "HEVC video", "AAC audio", "AC-3 audio", "MPEG transport"}
+
 type playbackReport struct {
 	Reader   string `json:"reader,omitempty"`
 	trial    string
@@ -165,9 +168,8 @@ func playbackResult(a, b frameSample, raw string) playbackReport {
 			}
 		}
 	}
-	names := [...]string{"", "H.264 video", "HEVC video", "AAC audio", "AC-3 audio", "MPEG transport"}
-	if r.Parser != nil && *r.Parser > 0 && reader > 0 && reader < len(names) {
-		r.Reader = names[reader]
+	if r.Parser != nil && *r.Parser > 0 && reader > 0 && reader < len(readerNames) {
+		r.Reader = readerNames[reader]
 	}
 	return r
 }

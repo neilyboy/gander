@@ -184,6 +184,17 @@ func (h *playbackHistory) record(now int64, r playbackReport) {
 		if gap {
 			trial.RelayGaps++
 		}
+		if r.Parser != nil && *r.Parser > 0 {
+			// The observation time is not the time of the underlying error.
+			// An unidentified newer trace must clear an older attribution.
+			trial.ParserSeenAt, trial.ReaderCode = now, 0
+			for code, label := range readerNames {
+				if label == r.Reader {
+					trial.ReaderCode = code
+					break
+				}
+			}
+		}
 		if r.EventAge != nil {
 			trial.ErrorSamples++
 			trial.CheckedErrors++

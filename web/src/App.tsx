@@ -898,11 +898,11 @@ function Deploy({state,selected,runOp,notify,initial,missing}:{state:AppState;se
 }
 
 type FleetJob={PilotKey?:string;Independent?:boolean;ID:string;Title:string;Mode:string;Status:string;Start:string;Until:string;Guard:boolean;Canary:boolean;Targets:{ID:string;State:string;Note:string;Next:string;Attempts:number;Apps:string[]}[]}
-type Evidence={Job:string;Version:number;Monitoring:boolean;CleanRun:number;LastSample:number;Totals:{Moving:number;Still:number;Unknown:number;ErrorSamples:number;ErrorWindows:number;CheckedErrors:number;Ready:number;RelayGaps:number;Reconnects:number;Avoided:number;Limits:number;FirstMoving:number;LastMoving:number}}
+type Evidence={Job:string;Version:number;Monitoring:boolean;CleanRun:number;LastSample:number;ParserSeenAt?:number;Reader?:string;Totals:{Moving:number;Still:number;Unknown:number;ErrorSamples:number;ErrorWindows:number;CheckedErrors:number;Ready:number;RelayGaps:number;Reconnects:number;Avoided:number;Limits:number;FirstMoving:number;LastMoving:number}}
 type Ledger={Profiles:Record<string,string[]>;Builds:Record<string,Build>;Jobs:FleetJob[];Evidence?:Evidence}
 function PilotReadings({e,room}:{e:Evidence;room:string}){
  const t=e.Totals
- const flagged=t.Still+t.ErrorSamples+t.Limits+t.RelayGaps+t.Reconnects>0
+ const flagged=!!e.ParserSeenAt||t.Still+t.ErrorSamples+t.Limits+t.RelayGaps+t.Reconnects>0
  const stamp=(at:number)=>new Date(at*1000).toLocaleString()
  return <section className="playbackCheck" aria-label="Reference playback">
   <div className="storageReview">
@@ -916,6 +916,7 @@ function PilotReadings({e,room}:{e:Evidence;room:string}){
      ['Recent clean samples',e.CleanRun],['Error clusters',t.CheckedErrors?t.ErrorWindows:t.ErrorSamples?'Not measured':0]
    ].map(([label,n])=><div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>
    {t.LastMoving>0&&<small>First motion: {stamp(t.FirstMoving)} · Latest: {stamp(t.LastMoving)}</small>}
+   {!!e.ParserSeenAt&&<small>Last parser alert observed: {stamp(e.ParserSeenAt)} · {e.Reader||'Reader unidentified'}. This is a five-minute sample, not an exact failure time or diagnosis.</small>}
    {t.ErrorSamples>0&&<small>Five-minute error samples overlap. Grouped {t.CheckedErrors} of {t.ErrorSamples} samples by latest error time, within five seconds. Earlier samples cannot be reconstructed.</small>}
    {e.LastSample>0&&<small>Clean samples require moving video, readable zero error counts, no new reconnect or retry limit, and no observed login gap. More than 90 seconds between checks resets the count. Ready alone does not confirm video.</small>}
    <p>{!e.Monitoring?'Enable history for the reference TV in Box setup.':!t.Moving?'Open the signed player on the reference TV for normal viewing. Idle time, earlier builds and the test app do not count.':flagged?'Inspect the room in Household playback. A pause can look still, error samples overlap and login gaps may involve other rooms.':'Confirm sound, navigation and recovery on the reference TV before approval.'}</p>

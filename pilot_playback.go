@@ -10,18 +10,22 @@ type pilotWindow struct {
 	Hours                   []pilotHour
 }
 type pilotHour struct {
+	ParserSeenAt                                                                 int64 `json:",omitempty"`
+	ReaderCode                                                                   int   `json:",omitempty"`
 	ErrorWindows, CheckedErrors, Ready                                           int
 	At                                                                           int64
 	Moving, Still, Unknown, ErrorSamples, RelayGaps, Reconnects, Avoided, Limits int
 	FirstMoving, LastMoving                                                      int64
 }
 type pilotEvidence struct {
-	CleanRun   int
-	LastSample int64
-	Job        string
-	Version    int64
-	Monitoring bool
-	Totals     pilotHour
+	ParserSeenAt int64  `json:",omitempty"`
+	Reader       string `json:",omitempty"`
+	CleanRun     int
+	LastSample   int64
+	Job          string
+	Version      int64
+	Monitoring   bool
+	Totals       pilotHour
 }
 
 func reviewPlayer(p planState) *fleetJob {
@@ -96,6 +100,12 @@ func collectEvidence(j *fleetJob, version int64, h *playbackHistory, now int64) 
 			continue
 		}
 		t.Moving += v.Moving
+		if v.ParserSeenAt > e.ParserSeenAt && v.ParserSeenAt >= v.At && v.ParserSeenAt < v.At+3600 && v.ParserSeenAt <= now {
+			e.ParserSeenAt, e.Reader = v.ParserSeenAt, ""
+			if v.ReaderCode > 0 && v.ReaderCode < len(readerNames) {
+				e.Reader = readerNames[v.ReaderCode]
+			}
+		}
 		t.Still += v.Still
 		t.Unknown += v.Unknown
 		t.ErrorSamples += v.ErrorSamples

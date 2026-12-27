@@ -6,6 +6,36 @@ import (
 	"testing"
 )
 
+func TestPilotParserObservationIsScopedAndRedacted(t *testing.T) {
+	const now = int64(1800000000)
+	j := &fleetJob{ID: "pilot", Digest: "sample"}
+	h := &playbackHistory{Enabled: true}
+	one, zero := 1, 0
+	r := playbackReport{State: "Video advancing", trial: evidenceKey(j), Reader: "AAC audio", Parser: &one}
+	h.record(now, r)
+	r.Parser = &zero
+	h.record(now+600, r)
+	e := collectEvidence(j, 1, h, now+600)
+	if e.Reader != "AAC audio" || e.ParserSeenAt != now || e.Totals.ErrorWindows != 0 {
+		t.Fatal("clean sample changed parser observation or invented an error time")
+	}
+	r.Parser, r.Reader = &one, "untrusted-trace"
+	h.record(now+3600, r)
+	e = collectEvidence(j, 1, h, now+3600)
+	raw, err := json.Marshal(h)
+	if err != nil || strings.Contains(string(raw), r.Reader) || e.Reader != "" || e.ParserSeenAt != now+3600 {
+		t.Fatal("unrecognized trace retained or associated with previous reader")
+	}
+	h.Pilot.Hours[1].ReaderCode = 999
+	if collectEvidence(j, 1, h, now+3600).Reader != "" {
+		t.Fatal("invalid reader code")
+	}
+	if collectEvidence(j, 1, h, now+3600+7*86400).ParserSeenAt != 0 ||
+		collectEvidence(&fleetJob{ID: "new"}, 1, h, now+3600).ParserSeenAt != 0 {
+		t.Fatal("parser evidence escaped retention or pilot scope")
+	}
+}
+
 func TestPilotErrorWindowsAndCleanRun(t *testing.T) {
 	const now = int64(1800000000)
 	h := &playbackHistory{Enabled: true}
