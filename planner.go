@@ -91,8 +91,18 @@ func readLedger() (planState, error) {
 	return p, nil
 }
 func editLedger(fn func(*planState) error) error {
+	return editPlan(false, fn)
+}
+
+// Approval holds the history snapshot through the atomic ledger rename.
+// Always acquire ledger before history. No TV calls are made under these locks.
+func editPlan(approval bool, fn func(*planState) error) error {
 	ledgerMu.Lock()
 	defer ledgerMu.Unlock()
+	if approval {
+		historyMu.Lock()
+		defer historyMu.Unlock()
+	}
 	p, err := readLedger()
 	if err != nil {
 		return err
@@ -351,7 +361,7 @@ func registerPlanner(mux *http.ServeMux) {
 			return
 		}
 		s := loadState()
-		err := editLedger(func(p *planState) error {
+		err := editPlan(req.Action == "approve", func(p *planState) error {
 			switch req.Action {
 			case "profile":
 				title := strings.TrimSpace(req.Title)
@@ -419,7 +429,7 @@ func registerPlanner(mux *http.ServeMux) {
 							return errors.New("Pilot baseline changed; cancel and review")
 						}
 						if j.PilotKey != "" && j.PilotApp == "" {
-							if err := checkPlaybackApproval(j, reviewEvidence(*p), req.ReviewID); err != nil {
+							if err := checkPlaybackApproval(j, reviewEvidenceLocked(*p), req.ReviewID); err != nil {
 								return err
 							}
 						}

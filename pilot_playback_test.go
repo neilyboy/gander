@@ -4,7 +4,75 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestApprovalCommitUsesLatestSavedHistory(t *testing.T) {
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+	digest := strings.Repeat("a", 64)
+	j := fleetJob{ID: "candidate", Digest: digest, PilotKey: "base", Status: "review", Canary: true,
+		Targets: []jobTarget{{ID: "first", Serial: "fixture-a", State: "done"}, {ID: "second", Serial: "fixture-b"}}}
+	if err := editLedger(func(p *planState) error {
+		p.Golden = &goldenSpec{Key: "base", Reference: "first", Version: 1}
+		p.Builds[digest] = stagedBuild{Digest: digest, Version: 2, Package: "tv.vanilla.live"}
+		p.Jobs = []fleetJob{j}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readLedger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	h := &playbackHistory{Enabled: true}
+	zero := 0
+	r := playbackReport{State: "Video advancing", Errors: &zero, Parser: &zero, trial: evidenceKey(&j)}
+	h.record(now-60, r)
+	book := playbackBook{setupKey("fixture-a"): h}
+	if err := savePlaybackBook(book); err != nil {
+		t.Fatal(err)
+	}
+	first := reviewEvidence(p)
+	if first == nil {
+		t.Fatal("missing first snapshot")
+	}
+	r.marks = []retryMark{{"retry_limit", now * 1000}}
+	h.record(now, r)
+	if err := savePlaybackBook(book); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(id string) error {
+		return editPlan(true, func(plan *planState) error {
+			if historyMu.TryLock() {
+				historyMu.Unlock()
+				t.Fatal("approval did not hold the playback history lock")
+			}
+			if e := checkPlaybackApproval(&plan.Jobs[0], reviewEvidenceLocked(*plan), id); e != nil {
+				return e
+			}
+			plan.Jobs[0].Status = "queued"
+			return nil
+		})
+	}
+	if commit(first.ReviewID) == nil {
+		t.Fatal("old approval accepted after retry limit")
+	}
+	p, err = readLedger()
+	if err != nil || p.Jobs[0].Status != "review" {
+		t.Fatal("stale approval changed ledger")
+	}
+	fresh := reviewEvidence(p)
+	if fresh == nil || fresh.Totals.Limits != 1 || commit(fresh.ReviewID) != nil {
+		t.Fatal("fresh review failed")
+	}
+	p, err = readLedger()
+	if err != nil || p.Jobs[0].Status != "queued" {
+		t.Fatal("fresh approval not saved")
+	}
+}
 
 func TestPlaybackApprovalTracksRiskNotNormalProgress(t *testing.T) {
 	j := &fleetJob{ID: "pilot", PilotKey: "base", Digest: "apk", Targets: []jobTarget{{ID: "first"}, {ID: "next"}}}
@@ -32,6 +100,11 @@ func TestPlaybackApprovalTracksRiskNotNormalProgress(t *testing.T) {
 			t.Fatal("stale approval accepted")
 		}
 	}
+	j.Targets[1].Serial = "replacement"
+	if playbackReviewID(j, e) == id {
+		t.Fatal("replacement TV reused review")
+	}
+	j.Targets[1].Serial = ""
 	j.Targets[1].ID = "other"
 	if playbackReviewID(j, e) == id || checkPlaybackApproval(j, nil, id) == nil || checkPlaybackApproval(j, &e, "") == nil {
 		t.Fatal("missing evidence or changed rollout accepted")

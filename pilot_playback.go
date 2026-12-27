@@ -132,13 +132,17 @@ func collectEvidence(j *fleetJob, version int64, h *playbackHistory, now int64) 
 }
 
 func reviewEvidence(p planState) *pilotEvidence {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	return reviewEvidenceLocked(p)
+}
+
+func reviewEvidenceLocked(p planState) *pilotEvidence {
 	j := reviewPlayer(p)
 	if j == nil {
 		return nil
 	}
-	historyMu.Lock()
 	book, err := readPlaybackBook()
-	historyMu.Unlock()
 	if err != nil {
 		return nil
 	}
@@ -155,9 +159,9 @@ func playbackReviewID(j *fleetJob, e pilotEvidence) string {
 	if e.Totals.Moving > 0 {
 		e.Totals.Moving = 1
 	}
-	ids := make([]string, len(j.Targets))
+	ids := make([][2]string, len(j.Targets))
 	for i, target := range j.Targets {
-		ids[i] = target.ID
+		ids[i] = [2]string{target.ID, target.Serial}
 	}
 	raw, _ := json.Marshal([]any{j.ID, j.Digest, j.PilotKey, ids, e})
 	return setupKey("playback-review:" + string(raw))
