@@ -26,6 +26,7 @@ type ghAsset struct {
 }
 
 type ghRelease struct {
+	Published  time.Time `json:"published_at"`
 	Draft      bool      `json:"draft"`
 	Tag        string    `json:"tag_name"`
 	Prerelease bool      `json:"prerelease"`
@@ -95,6 +96,15 @@ func stableRelease(r ghRelease, err error) (ghRelease, error) {
 	return r, nil
 }
 
+func newestCandidate(best ghRelease, page []ghRelease) ghRelease {
+	for _, c := range page {
+		if c.Prerelease && !c.Draft && c.Published.After(best.Published) {
+			best = c
+		}
+	}
+	return best
+}
+
 func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 	if repo == "" {
 		return ghRelease{}, errors.New("no GitHub repository configured")
@@ -112,25 +122,18 @@ func latestGitHubRelease(repo string, prerelease bool) (ghRelease, error) {
 
 	var r ghRelease
 	if prerelease {
-		found := false
-		for page := 1; !found; page++ {
+		for page := 1; ; page++ {
 			var all []ghRelease
 			url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repo, page)
 			if err := githubJSON(url, &all); err != nil {
 				return r, err
 			}
-			if len(all) == 0 {
+			r = newestCandidate(r, all)
+			if len(all) < 100 {
 				break
 			}
-			for _, candidate := range all {
-				if candidate.Prerelease && !candidate.Draft {
-					r = candidate
-					found = true
-					break
-				}
-			}
 		}
-		if !found {
+		if r.Published.IsZero() {
 			return r, errors.New("no GitHub prereleases")
 		}
 	} else {
