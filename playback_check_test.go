@@ -29,6 +29,53 @@ func TestReaderFilter(t *testing.T) {
 	}
 }
 
+func TestParserTraceSurvivesControllerRestartWithoutRawLogs(t *testing.T) {
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("requires awk")
+	}
+	old := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = old }()
+	const now = int64(1800000005)
+	j := &fleetJob{ID: "fixture", Digest: "build"}
+	for class, want := range map[string]string{
+		"H264Reader": "H.264 video", "H265Reader": "HEVC video",
+		"AdtsReader": "AAC audio", "LatmReader": "AAC audio",
+		"Ac3Reader": "AC-3 audio", "TsExtractor": "MPEG transport", "Unmapped": "",
+	} {
+		t.Run(class, func(t *testing.T) {
+			cmd := exec.Command("awk", "-v", "now=1800000005", counterFilter)
+			cmd.Stdin = strings.NewReader("1800000000.000 1 2 E LoadTask: java.lang.ArrayIndexOutOfBoundsException trace-marker\n" +
+				"1800000000.001 1 2 E LoadTask: at androidx.media3.extractor.ts." + class + ".consume(trace-marker)\n")
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := playbackResult(frameSample{pid: 1, last: 10}, frameSample{pid: 1, last: 11}, string(out))
+			report.trial = evidenceKey(j)
+			h := &playbackHistory{Enabled: true}
+			h.record(now, report)
+			if err := savePlaybackBook(playbackBook{"test": h}); err != nil {
+				t.Fatal(err)
+			}
+			book, err := readPlaybackBook()
+			if err != nil || book["test"] == nil {
+				t.Fatal("missing history after reload")
+			}
+			e := collectEvidence(j, 1, book["test"], now+600)
+			if e.Reader != want || e.ParserSeenAt != now || e.Totals.ErrorWindows != 1 || e.CleanRun != 0 {
+				t.Fatal("incorrect reader, observation time or error count")
+			}
+			for _, value := range []any{book, e} {
+				data, err := json.Marshal(value)
+				if err != nil || strings.Contains(string(data), "trace-marker") || strings.Contains(string(data), class) {
+					t.Fatal("raw diagnostic detail persisted")
+				}
+			}
+		})
+	}
+}
+
 func TestRecoveryHistoryOverlappingSamples(t *testing.T) {
 	a := frameSample{pid: 123}
 	raw := "retry retry_started 1800000000123\nretry retry_ready 1800000000999\nretry retry_started 1800000002211\nretry private 1800000003000\nretry retry_limit -1"
