@@ -65,6 +65,33 @@ function Seg({label,value,items,set}:{label:string;value:string;items:readonly (
  return <div className="ctl"><span>{label}</span><div className="seg" role="group" aria-label={label}>{items.map(([v,l])=><button type="button" key={v} aria-pressed={value===v} onClick={()=>set(v)}>{l}</button>)}</div></div>
 }
 
+export type {Theme,Tile,BoxTemplate}
+export {builtIn}
+export function SlateEditor({theme,setTheme,tiles,focus,setFocus,screen,setScreen,scenes}:{theme:Theme;setTheme:(v:Theme)=>void;tiles:Tile[];focus:number;setFocus:(i:number)=>void;screen:string;setScreen:(s:string)=>void;scenes:string[]}){
+ const cls=['tvPreview',theme.tone,theme.size,theme.shape==='circle'?'round':'',theme.names?'':'nonames',theme.clock==='right'?'clockRight':''].join(' ')
+ const now=new Date()
+ return <>
+      <Seg label="Scene preview" value={screen} items={[[ 'home','QLauncher'],['player','TumbleTV']]} set={setScreen}/>
+      {screen==='player'?<><PlayerPreview theme={theme} now={now}/><small>Sample guide only. Try a category to check contrast. No TV or service connection.</small></>:<div className={cls}>
+       <img className="wall" src={`/slate/${theme.scene}.jpg`} alt=""/>
+       <div className="veil"/>
+       <div className="top"><div className="clock"><time>{now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'')}</time><small>{now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})}</small></div></div>
+       <div className="dock" aria-label="Home row">{tiles.map((t,i)=><button type="button" key={t.id} className={'app'+(i===focus?' on':'')} onClick={()=>setFocus(i)} aria-label={t.name}>
+        <span className="tile">{glyphs.includes(t.id)?<i style={{WebkitMaskImage:`url(/slate/${t.id}.png)`,maskImage:`url(/slate/${t.id}.png)`}}/>:<b>{initials(t.name||'?')}</b>}</span><em>{t.name}</em></button>)}</div>
+      </div>}
+      <p className="pick">Your pick: <b>{[title(theme.scene),options.tone.find(o=>o[0]===theme.tone)?.[1],options.shape.find(o=>o[0]===theme.shape)?.[1],options.size.find(o=>o[0]===theme.size)?.[1],'names '+(theme.names?'shown':'hidden'),'clock '+theme.clock].join(' · ')}</b></p>
+      <div className="controls">
+       <Seg label="Tone" value={theme.tone} items={options.tone} set={tone=>setTheme({...theme,tone})}/>
+       <Seg label="Shape" value={theme.shape} items={options.shape} set={shape=>setTheme({...theme,shape})}/>
+       <Seg label="Size" value={theme.size} items={options.size} set={size=>setTheme({...theme,size})}/>
+       <Seg label="Names" value={theme.names?'on':'off'} items={options.names} set={v=>setTheme({...theme,names:v==='on'})}/>
+       <Seg label="Clock" value={theme.clock} items={options.clock} set={clock=>setTheme({...theme,clock})}/>
+      </div>
+      <h3>Scenery</h3>
+      <div className="sceneRow">{(scenes).map(s=><button type="button" key={s} className={'scene '+theme.tone} aria-pressed={theme.scene===s} onClick={()=>setTheme({...theme,scene:s})}><img src={`/slate/${s}.jpg`} alt=""/><span>{title(s)}</span></button>)}</div>
+ </>
+}
+
 export function SiloApproval({address,target,api,watchUntil=0,confirmed}:{address:string;target?:string;api?:(path:string,body:any)=>Promise<any>;watchUntil?:number;confirmed?:()=>void}){
  const [status,setStatus]=useState('')
  const [checking,setChecking]=useState(false)
@@ -298,8 +325,6 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
   if(!confirm(`Delete the tunnel "${saved?.peerName}" on the VPN manager and remove it from this box? The box loses its way home until you deploy a new tunnel.`))return
   await runOp('/api/setup/revoke',{address:target});void load()
  }
- const cls=['tvPreview',theme.tone,theme.size,theme.shape==='circle'?'round':'',theme.names?'':'nonames',theme.clock==='right'?'clockRight':''].join(' ')
- const now=new Date()
  return <div className="overview setup">
   <header className="ovhead"><div><h1>Box setup</h1><p>Pick the look and the services, then press Deploy. Gander installs what is needed, configures the box and opens Silo pairing last.</p></div><span className="pill"><Rocket size={15}/> One pass</span></header>
   <div className="setupGrid">
@@ -381,24 +406,7 @@ export default function Setup({state,selected,api,runOp,notify,openTab}:{state:{
     <section className="card">
      <label className="check head"><input type="checkbox" checked={look} onChange={e=>setLook(e.target.checked)}/><h2>Home screen</h2></label>
      {look&&<>
-      <Seg label="Scene preview" value={screen} items={[[ 'home','QLauncher'],['player','TumbleTV']]} set={setScreen}/>
-      {screen==='player'?<><PlayerPreview theme={theme} now={now}/><small>Sample guide only. Try a category to check contrast. No TV or service connection.</small></>:<div className={cls}>
-       <img className="wall" src={`/slate/${theme.scene}.jpg`} alt=""/>
-       <div className="veil"/>
-       <div className="top"><div className="clock"><time>{now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}).replace(/\s?[AP]M/i,'')}</time><small>{now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})}</small></div></div>
-       <div className="dock">{tiles.map((t,i)=><button type="button" key={t.id} className={'app'+(i===focus?' on':'')} onClick={()=>setFocus(i)} aria-label={t.name}>
-        <span className="tile">{glyphs.includes(t.id)?<i style={{WebkitMaskImage:`url(/slate/${t.id}.png)`,maskImage:`url(/slate/${t.id}.png)`}}/>:<b>{initials(t.name||'?')}</b>}</span><em>{t.name}</em></button>)}</div>
-      </div>}
-      <p className="pick">Your pick: <b>{[title(theme.scene),options.tone.find(o=>o[0]===theme.tone)?.[1],options.shape.find(o=>o[0]===theme.shape)?.[1],options.size.find(o=>o[0]===theme.size)?.[1],'names '+(theme.names?'shown':'hidden'),'clock '+theme.clock].join(' · ')}</b></p>
-      <div className="controls">
-       <Seg label="Tone" value={theme.tone} items={options.tone} set={tone=>setTheme({...theme,tone})}/>
-       <Seg label="Shape" value={theme.shape} items={options.shape} set={shape=>setTheme({...theme,shape})}/>
-       <Seg label="Size" value={theme.size} items={options.size} set={size=>setTheme({...theme,size})}/>
-       <Seg label="Names" value={theme.names?'on':'off'} items={options.names} set={v=>setTheme({...theme,names:v==='on'})}/>
-       <Seg label="Clock" value={theme.clock} items={options.clock} set={clock=>setTheme({...theme,clock})}/>
-      </div>
-      <h3>Scenery</h3>
-      <div className="sceneRow">{(opts?.scenes||[theme.scene]).map(s=><button type="button" key={s} className={'scene '+theme.tone} aria-pressed={theme.scene===s} onClick={()=>setTheme({...theme,scene:s})}><img src={`/slate/${s}.jpg`} alt=""/><span>{title(s)}</span></button>)}</div>
+      <SlateEditor {...{theme,setTheme,tiles,focus,setFocus,screen,setScreen}} scenes={opts?.scenes||[theme.scene]}/>
       <h3>Home row</h3>
       <p className="muted">Left to right, as it appears on the TV. Select an app to rename or move it.</p>
       {tiles[focus]&&<div className="tileEdit"><input aria-label="Name on the home row" maxLength={24} value={tiles[focus].name} onChange={e=>rename(focus,e.target.value)}/><button type="button" aria-label="Move left" disabled={focus===0} onClick={()=>move(focus,-1)}><ArrowLeft size={16}/></button><button type="button" aria-label="Move right" disabled={focus===tiles.length-1} onClick={()=>move(focus,1)}><ArrowRight size={16}/></button><button type="button" aria-label="Take off the home row" onClick={()=>drop(focus)}><X size={16}/></button></div>}

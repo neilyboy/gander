@@ -2,9 +2,15 @@
 
 ![Gander: Prepare the boxes](docs/assets/suite.svg)
 
-**Gander**  /  [ChanMesh](https://github.com/neilyboy/chanmesh/tree/feat/operations-console)  /  [TumbleTV](https://github.com/neilyboy/tumbletv/tree/feat/gander-look)
+**Gander**  /  [ChanMesh](https://github.com/neilyboy/chanmesh)  /  [TumbleTV](https://github.com/neilyboy/tumbletv)
 
 Manage a room, a group or the household from one LAN console. Pair Android TVs, choose a Home screen, provision services and roll out verified builds.
+
+### QLauncher Home
+
+Set `GANDER_HOME_PILOT` to one saved household TV name (default: `Travel`). Use Box setup first to register the managed launcher and save the initial layout. The designer uses the same Slate controls as Box setup. Save a new appearance-only profile, or compare the draft against saved room layouts. A preview does not read a TV screen or start playback.
+
+Keep the pilot awake on Home with the full row visible. Use the Gander launcher build with the clock-size tag. New designs must pass the pilot before other rooms. Missing apps or a missing local wallpaper (`themes/slate/<scene>-<tone>.mp4` under the data directory) hold deployment. Verify Home checks the visible row and clock without importing. Matching layouts are not reapplied. Applying a changed layout replaces launcher settings; previous saved layouts, not unsaved device changes, are retained under `home-history`. A stopped rollout leaves earlier successful rooms in place. No accounts, app installs, VPN or reboot are part of the designer's apply action.
 
 **New Ubuntu mini server?** [Install Home TV and prepare recovery](UBUNTU.md) with [the single-server installer](deploy/home-tv.sh). It connects Gander, ChanMesh and wg-easy and stages the signed launcher and player. This is for a fresh machine, not an in-place upgrade.
 

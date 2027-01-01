@@ -2,6 +2,7 @@ import Remote from './Remote'
 import Setup,{SiloApproval} from './Setup'
 import Workspace,{meshOrigin} from './Workspace'
 import Studio,{Design} from './Studio'
+import Launcher from './Launcher'
 import {Palette,Rocket} from 'lucide-react'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Monitor, Send, Package, Boxes, Folder, Cable, History, ShieldCheck, Bird, UploadCloud, Sun, Moon, LogOut } from 'lucide-react';
@@ -63,7 +64,7 @@ function cx(...parts: Array<string | false | undefined>) { return parts.filter(B
 
 const tabs = [
   ['overview','Overview'],
-  ['home','Gander Home'],
+  ['home','QLauncher Home'],
   ['setup','Box setup'],
   ['remote','Remote Boxes'],
   ['family','Friends & Family'],
@@ -83,6 +84,8 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [tab, selectTab] = useState<Tab>(tabFromURL);
   const [remotePreview,previewRemote]=useState<boolean>()
+  const [legacyHome,showLegacy]=useState(false)
+  useEffect(()=>{if(tab!=='home')showLegacy(false)},[tab])
   useEffect(()=>{if(tab!=='home')previewRemote(undefined)},[tab])
   useEffect(()=>{if(tab!=='family')designForFamily(undefined);if(tab!=='deploy')prepare(undefined)},[tab])
   function setTab(next:Tab){location.hash=next;selectTab(next)}
@@ -170,7 +173,9 @@ export default function App() {
       <div className="warning sandbox">Isolated preview · Plans are saved here only. No TV actions, external checks or scheduled jobs will run.</div>
       {tab==='fleet'&&<div className="quick"><button className="primary" onClick={()=>setTab('deploy')}><Send size={16}/>New deployment</button></div>}
       {tab==='overview'&&<Overview state={state} details={details} refreshFleet={refreshFleet} reload={loadState} open={(dest,ids)=>{target(ids);if(ids.length)setSelected(ids[0]);setTab(dest)}}/>}
-      {tab==='home'&&<Studio remote={remotePreview} exit={()=>previewRemote(undefined)} key={String(remotePreview)} catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
+      {tab==='home'&&!legacyHome&&remotePreview===undefined&&<Launcher catalog={state.catalog} api={api} runOp={runOp} setup={()=>setTab('setup')} legacy={()=>showLegacy(true)}/>}
+      {tab==='home'&&legacyHome&&<button onClick={()=>showLegacy(false)}>Back to QLauncher Home</button>}
+      {tab==='home'&&(legacyHome||remotePreview!==undefined)&&<Studio remote={remotePreview} exit={()=>previewRemote(undefined)} key={String(remotePreview)} catalog={state.catalog} boxes={state.boxes} api={api} family={d=>{designForFamily(d);setTab('family')}} repair={(id,apps)=>{prepare({id,apps});setTab('deploy')}}/>}
       {tab==='deploy'&&<Deploy initial={repair?[repair.id]:targets} missing={repair?.apps} state={state} selected={selected} runOp={runOp} notify={notify}/>}
       {tab==='setup'&&<Setup state={state} selected={selected} api={api} runOp={runOp} notify={notify} openTab={t=>setTab(t as Tab)}/>}
       {tab==='remote'&&<Remote preview={silo=>{previewRemote(silo);setTab('home')}} api={api}/>}
