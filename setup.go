@@ -970,6 +970,7 @@ func revokeSetupTunnel(address string, log logger) error {
 }
 
 func registerSetup(m *http.ServeMux) {
+	registerLauncher(m)
 	m.HandleFunc("POST /api/setup/finish-check", checkSavedHome)
 	registerPinCheck(m)
 	registerAudit(m)

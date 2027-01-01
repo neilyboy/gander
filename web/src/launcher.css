@@ -1,0 +1,22 @@
+.qhome .qreview{padding:12px;border:1px solid var(--accent);border-radius:10px;background:var(--panel2)}
+.qhome .qreview h3{margin:0}
+.qgrid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(284px,1fr);gap:18px;align-items:start}
+.qgrid>div{min-width:0}
+.qhome .qline,.qhome .qroom{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.qhome .qline h2,.qhome .qroom span{overflow-wrap:anywhere}
+.qhome .qroom{margin:0;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer;flex-wrap:nowrap}
+.qroom span{flex:1;min-width:0}
+.qroom svg{color:var(--accent)}
+.qhome .qroom small,.qhome .wide+small{display:block;margin-top:5px}
+.qhome .qchips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.qhome .qchips button{font-size:13px;padding:7px 10px}
+.qhome .qchips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.qhome .sceneRow{grid-template-columns:repeat(3,minmax(0,1fr))}
+.qhome .tvPreview .dock{padding:1cqw 1cqw 1cqw .6cqw;overflow-x:auto;scrollbar-width:thin}
+.qhome .tvPreview .app:focus-visible{outline:2px solid var(--accent)}
+.qhome .tvPreview .app{min-height:0}
+.qhome .seg{max-width:100%;flex-wrap:wrap}
+.qhome .ctl{max-width:100%;flex-wrap:wrap}
+.qhome .qgrid input:not([type=checkbox]),.qhome select{min-width:0;max-width:100%}
+@media(max-width:980px){.qgrid{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:600px){.qhome .sceneRow{grid-template-columns:repeat(2,minmax(0,1fr))}.qhome .seg button{padding:6px 8px}.qhome .tileEdit{flex-wrap:wrap}}
