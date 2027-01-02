@@ -118,6 +118,8 @@ export default function App() {
   useEffect(() => { if (auth && !auth.signedIn){target([])} }, [auth]);
   useEffect(() => { window.scrollTo(0, 0); target([]) }, [tab]);
   useEffect(() => { if (auth?.signedIn) { loadState(); loadOperations(); } }, [auth?.signedIn, loadState, loadOperations]);
+  // Show the last saved TV check right away; it never contacts a TV.
+  useEffect(() => { if (!auth?.signedIn) return; api<{ boxes: FleetDetails[] }>('/api/boxes/details?cached=1').then(r => setDetails(prev => Object.keys(prev).length ? prev : Object.fromEntries(r.boxes.map(b => [b.ip, b])))).catch(() => {}); }, [auth?.signedIn]);
   useEffect(() => {
     if (!auth?.signedIn) return;
     const t = setInterval(()=>{if(!document.hidden)loadOperations()}, operations.some(o=>o.status==='running')?2200:15000);
@@ -1056,7 +1058,8 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  },[])
  useEffect(()=>{load();const tick=setInterval(()=>{if(!document.hidden)load()},30000);return()=>{seq.current++;clearInterval(tick)}},[load])
  const groups=Array.from(new Set(state.boxes.map(b=>b.group||'Ungrouped')))
- const age=(t:number)=>!t?'Not checked':Date.now()-t<60000?'Just now':Date.now()-t<3600000?Math.floor((Date.now()-t)/60000)+' min ago':new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+ const old=(t?:number)=>!!t&&Date.now()-t>600000
+ const age=(t:number)=>!t?'Use Check TVs':Date.now()-t<60000?'Just now':Date.now()-t<3600000?Math.floor((Date.now()-t)/60000)+' min ago':new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
  const rows=state.boxes.map(b=>{
   const m=mesh[b.id],d=details[b.id]||details[b.address],p=m?.Checks?.Playlist,g=m?.Checks?.Guide
   const current=!!m&&!m.Shared&&p?.Version===m.Version&&g?.Version===m.Version
@@ -1096,7 +1099,7 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  {visible.map(({b,d,m,p,g,current,issue,name})=><article key={b.id}>
  <div className="ovrow"><input type="checkbox" aria-label={'Select '+name} checked={ids.includes(b.id)} onChange={()=>pick(toggleId(ids,b.id))}/>
  <button className="ovroom" aria-expanded={expanded===b.id} onClick={()=>expand(expanded===b.id?'':b.id)}><Monitor size={19}/><span>{name}<small>{b.group||'Ungrouped'} · {b.model||'Model unknown'}</small></span></button>
- <span><i className={'ovdot '+(d?d.online?'good':'bad':'')}/>{d?d.online?'Online':'Offline':'Unknown'}<small>{age(d?.checkedAt||0)}</small>{d?.online&&<small>{d.playerBuild?'TumbleTV '+d.playerBuild:'Build unknown'}</small>}</span>
+ <span><i className={'ovdot '+(d?d.online?'good':'bad':'')}/>{d?d.online?(old(d.checkedAt)?'Last seen online':'Online'):(old(d.checkedAt)?'Was offline':'Offline'):'Not checked'}<small>{age(d?.checkedAt||0)}</small>{d?.online&&<small>{d.playerBuild?'TumbleTV '+d.playerBuild:'Build unknown'}</small>}</span>
  <span className={m?.Watching?'ovplay':''}>{!m?'Unknown':m.Shared?'Shared':m.Watching?'Playing':'Idle'}<small>{m?.Clock&&!m.Shared?'Adjusted guide':m?.Activity||(m?.Shared?(m.Watching?'Account busy':'Account idle'):'ChanMesh')}</small></span>
  <span>{m?m.Version?'Edition '+m.Version:'Standard':'Not linked'}<small>{current?'Both requested':m?.Shared?'Shared activity':'Unconfirmed'}</small></span>
  <span className={issue?'ovwarn':m?.Shared?'':'ovplay'}>{issue||(m?.Shared?'Shared login':'No flags')}</span>
@@ -1117,12 +1120,13 @@ function OperationsPage({ operations,siloJobs }: { operations: Operation[];siloJ
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [current?.id, current?.logs.length]);
   return <>
     <section className="hero compact"><div><h1>Operations</h1><p>Every long-running fleet action is auditable here while it runs.</p></div></section>
+    {!operations.length ? <section className="card opsempty"><Activity size={22}/><div><h2>Nothing has run since Gander started</h2><p>Installs, inspections, deployments and remote commands show their live progress and full log here. Finished rollouts are kept under Fleet plans.</p></div><a href="#plans/history"><History size={15}/>Update history</a></section> :
     <section className="grid opsgrid">
       <div className="card oplist">{operations.map(op => <button key={op.id} className={cx('oprow', current?.id === op.id && 'selected')} onClick={() => setOpen(op.id)}><b>{op.kind}</b><span className={cx('status', op.status)}>{op.status}</span><small>{fmtTime(op.createdAt)}</small></button>)}{!operations.length && <p className="muted">No operations yet.</p>}</div>
       <div className="card logcard">{current ? <><div className="cardhead"><h2>{current.kind}</h2><span className={cx('status', current.status)}>{current.status}</span></div>{current.error && <div className="error">{current.error}</div>}
         {current.kind.startsWith('fleet-')&&<div aria-live="polite">{(current.logs||[]).filter(l=>/^(DONE|FAILED|SKIPPED) · /.test(l)).map((line,i)=>{const [status,...rest]=line.split(' · ');return <div key={i} className="target"><span className={'status '+(status==='SKIPPED'?'warning':status.toLowerCase())}>{status}</span> {rest.join(' · ')}</div>})}</div>}
         {siloJobs[current.id]&&current.logs?.some(l=>l.includes('Silo approval pending'))&&<SiloApproval key={current.id} {...siloJobs[current.id]} api={api} watchUntil={current.finishedAt?current.finishedAt+300000:0}/>}
         <pre ref={logRef}>{(current.logs||[]).join('\n') || 'Waiting for output…'}</pre></> : <p className="muted">Select an operation.</p>}</div>
-    </section>
+    </section>}
   </>;
 }

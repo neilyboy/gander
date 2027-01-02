@@ -305,6 +305,12 @@ Important boundaries:
 
 Managed player passwords and the ChanMesh admin password are encrypted at rest in Gander's state file using authenticated encryption. Gander redacts them from API responses.
 
+### Workspace links and last TV check
+
+The Workspace switcher (Ctrl / Cmd + K) can list other self-hosted apps next to Gander and ChanMesh. Set `SUITE_LINKS` to comma-separated `Name=URL` pairs, for example `SUITE_LINKS=Dashboard=http://server.lan/,Renewals=http://server.lan:8010/`. Only `http` and `https` addresses without embedded credentials are shown, and the menu is unchanged when the variable is unset.
+
+Gander saves the result of each **Check TVs** run in its data folder. After a reload or restart the overview shows when each TV was last seen instead of an empty status, without contacting any TV.
+
 ## Safety model
 
 | Action | Safety behavior |
