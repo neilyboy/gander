@@ -287,3 +287,4 @@ input,select,textarea,.logcard pre{background:var(--bg);color:var(--text);min-wi
 .ovnumbers button:hover{transform:translateY(-1px)}
 @media(max-width:1050px){.sidebar nav{gap:6px}.navgroup{display:flex;gap:4px}.navlabel{display:none}}
 @media(prefers-reduced-motion:reduce){.ovnumbers button{transition:none}.ovnumbers button:hover{transform:none}}
+.pill.low{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}

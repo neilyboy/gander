@@ -312,7 +312,7 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
                   {d?.online ? <span className="pill ok">online</span> : d?.error ? <span className="pill bad">offline</span> : <span className="pill">not scanned</span>}
                   {d?.foreground && <span className="pill">{d.foreground}</span>}
                   {d?.wifiSignal && <span className="pill">Wi-Fi {d.wifiSignal}</span>}
-                  {d?.storage&&<span className="pill">{d.storage}</span>}
+                  {d?.storage&&<span className={cx('pill',d.freeMiB!=null&&d.freeMiB>=0&&d.freeMiB<1024&&'low')} title={d.freeMiB!=null&&d.freeMiB>=0&&d.freeMiB<1024?'Running low. Under 1 GiB free can block app updates.':undefined}>{d.storage}</span>}
                   {!!d?.playerBuild&&<span className="pill">TumbleTV {d.playerBuild}</span>}
                 </div>
                 <input aria-label="Group" className="groupinput" defaultValue={box.group || ''} placeholder="Add group" onClick={e => e.stopPropagation()} onBlur={e => {if(e.target.value.trim()!==(box.group||''))updateBox(box, { group: e.target.value.trim() }).catch(e=>notify(e.message))}} />
@@ -1118,7 +1118,7 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  <span>{m?m.Version?'Edition '+m.Version:'Standard':meshDown?'Unknown':'Not linked'}<small>{current?'Playlist and guide received':m?.Shared?'Shared activity':m?'TV has not fetched it yet':'Not confirmed yet'}</small></span>
  <span className={issue?'ovwarn':waiting||m?.Shared||!m?'ovmuted':'ovplay'} title={issue==='Low storage'&&d?.freeMiB!=null?d.freeMiB+' MiB free':waiting?'Normal after a guide change. The TV picks it up the next time it refreshes.':undefined}>{issue||(waiting?'Waiting to sync':m?.Shared?'Shared login':!m?'Playback unknown':'All good')}</span>
  <button className="ghost" aria-label={'Details for '+name} onClick={()=>expand(expanded===b.id?'':b.id)}><ChevronRight size={16} style={{transform:expanded===b.id?'rotate(90deg)':''}}/></button></div>
- {expanded===b.id&&<div className="ovdetail"><div>Playlist requested<small>{p?fmtTime(Date.parse(p.At)):'No receipt'}</small></div><div>Guide requested<small>{g?fmtTime(Date.parse(g.At)):'No receipt'}</small></div><div>System<small>{[b.android&&'Android '+b.android,d?.wifiSignal,d?.storage,d?.foreground].filter(Boolean).join(' · ')||'Check TVs for details'}</small></div>
+ {expanded===b.id&&<div className="ovdetail"><div>Playlist last fetched<small>{p?fmtTime(Date.parse(p.At)):'Not seen yet'}</small></div><div>Guide last fetched<small>{g?fmtTime(Date.parse(g.At)):'Not seen yet'}</small></div><div>System<small>{[b.android&&'Android '+b.android,d?.wifiSignal,d?.storage,d?.foreground].filter(Boolean).join(' · ')||'Check TVs for details'}</small></div>
  <div className="buttonrow"><button onClick={()=>open('fleet',[b.id])}><SlidersHorizontal size={15}/>TV controls</button><button onClick={()=>open('plans',[b.id])}>Plan update</button></div></div>}</article>)}
  </section>
  <section className="ovjobs"><div><h2>Scheduled updates</h2><p>{queued.length?queued.length+(queued.length===1?' plan waiting':' plans waiting'):'Nothing scheduled'}</p></div><button onClick={()=>open('plans',ids)}>Fleet plans <ChevronRight size={15}/></button></section>
