@@ -68,10 +68,17 @@ const tabs = [
   ['setup','Box setup'],
   ['remote','Remote Boxes'],
   ['family','Friends & Family'],
-  ['fleet', 'Fleet'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
+  ['fleet', 'TV controls'], ['deploy','Deploy'], ['plans','Fleet plans'], ['provision', 'Provision'], ['catalog', 'Apps'], ['configs', 'Configs'], ['integrations', 'Integrations'], ['operations', 'Operations'], ['security', 'Security']
 ] as const;
 const icons = [LayoutDashboard,Palette,Rocket,Radio,ShieldCheck,Monitor,Send,CalendarClock,Boxes,Package,Folder,Cable,History,ShieldCheck];
 type Tab = typeof tabs[number][0];
+const navGroups:Array<[string,Tab[]]>=[
+  ['',['overview']],
+  ['Set up a TV',['setup','home','family','remote']],
+  ['Manage TVs',['fleet','catalog','configs','provision']],
+  ['Updates',['deploy','plans','operations']],
+  ['System',['integrations','security']],
+]
 const tabFromURL=():Tab=>tabs.find(([key])=>key===location.hash.slice(1).split('/')[0])?.[0]||'overview'
 const planPages:Record<string,string>={'#plans/history':'History','#plans/sync':'TV sync','#plans/library':'APK library','#plans/profiles':'Profiles'}
 
@@ -164,7 +171,10 @@ export default function App() {
       <div className="brandmark"><Bird className="goose" size={32}/> Gander</div>
       <div className="tagline">Rooms &amp; TV controls</div>
       <Workspace page="Gander" server={state.chanmesh?.url}/>
-      <nav>{tabs.map(([id, label],i) => {const Icon=icons[i];return <button key={id} className={cx('navitem', tab === id && 'active')} onClick={() => setTab(id)}><Icon size={17}/>{label}{id==='operations'&&operations.some(o=>o.status==='running')&&<span className="pill">Live</span>}</button>})}</nav>
+      <nav aria-label="Gander pages">{navGroups.map(([heading,keys])=><div className="navgroup" key={heading||'top'} role="group" aria-label={heading||'Overview'}>
+        {heading&&<span className="navlabel">{heading}</span>}
+        {keys.map(id=>{const i=tabs.findIndex(([key])=>key===id),Icon=icons[i];return <button key={id} className={cx('navitem', tab === id && 'active')} aria-current={tab===id?'page':undefined} onClick={() => setTab(id)}><Icon size={17}/>{tabs[i][1]}{id==='operations'&&operations.some(o=>o.status==='running')&&<span className="pill">Live</span>}</button>})}
+      </div>)}</nav>
       <button className="ghost theme" onClick={()=>toggle(!light)}>{light?<Moon size={16}/>:<Sun size={16}/>}{light?'Dark':'Light'} mode</button>
       <div className="sidefooter">
         <span>{state.boxes.length} box{state.boxes.length === 1 ? '' : 'es'}</span>
@@ -274,8 +284,8 @@ function FleetPage({ state, details, selected, setSelected, refreshFleet, runOp,
   return <>
     <section className="hero">
       <div>
-        <h1>Fleet overview</h1>
-        <p>Select a TV for individual controls or start a deployment across rooms.</p>
+        <h1>TV controls</h1>
+        <p>Select a TV to control it on its own, or start a deployment across rooms.</p>
       </div>
       <div className="stats">
         <div><b>{state.boxes.length}</b><span>boxes</span></div>
@@ -1045,7 +1055,7 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  const [mesh,setMesh]=useState<Record<string,MeshCheck>>({}),[jobs,setJobs]=useState<FleetJob[]>([])
  const [at,stamp]=useState(0),[pending,wait]=useState(false),[scan,checking]=useState(false)
  const [error,fail]=useState(''),[scanError,scanFail]=useState(''),[search,query]=useState(''),[group,filter]=useState(''),[focus,setFocus]=useState('all')
- const [chosen,pick]=useState<string[]>([]),[expanded,expand]=useState(''),[evidence,show]=useState(false)
+ const [chosen,pick]=useState<string[]>([]),[expanded,expand]=useState(''),[evidence,show]=useState(false),[meshDown,down]=useState(false)
  const seq=useRef(0)
  const load=useCallback(async()=>{
   const n=++seq.current;wait(true)
@@ -1053,7 +1063,8 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
   if(seq.current!==n)return
   setMesh(m.status==='fulfilled'?m.value:{})
   setJobs(j.status==='fulfilled'?j.value.Jobs||[]:[])
-  fail([m.status==='rejected'?'ChanMesh status unavailable. Playback is unknown.':'',j.status==='rejected'?'Deployment history unavailable.':''].filter(Boolean).join(' '))
+  down(m.status==='rejected')
+   fail([m.status==='rejected'?'ChanMesh is not answering, so playback and guide status are unknown.':'',j.status==='rejected'?'Deployment history unavailable.':''].filter(Boolean).join(' '))
   stamp(Date.now());wait(false)
  },[])
  useEffect(()=>{load();const tick=setInterval(()=>{if(!document.hidden)load()},30000);return()=>{seq.current++;clearInterval(tick)}},[load])
@@ -1063,10 +1074,13 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  const rows=state.boxes.map(b=>{
   const m=mesh[b.id],d=details[b.id]||details[b.address],p=m?.Checks?.Playlist,g=m?.Checks?.Guide
   const current=!!m&&!m.Shared&&p?.Version===m.Version&&g?.Version===m.Version
-  const issue=!b.serial?'Inspect device':d&&!d.online?'Check connection':d?.online&&d.freeMiB!=null&&d.freeMiB>=0&&d.freeMiB<512?'Low storage':!m?'Check mapping':m.Shared?'':!current?'Awaiting requests':''
-  return {b,m,d,p,g,current,issue,name:b.name||b.model||b.id}
+  const lowSpace=!!d?.online&&d.freeMiB!=null&&d.freeMiB>=0&&d.freeMiB<1024
+   const issue=!b.serial?'Inspect this TV':d&&!d.online?'Check connection':lowSpace?'Low storage':!m&&!meshDown?'Link to ChanMesh':''
+   const waiting=!issue&&!!m&&!m.Shared&&!current
+   return {b,m,d,p,g,current,issue,waiting,name:b.name||b.model||b.id}
  }).filter(({b,name})=>(!group||(b.group||'Ungrouped')===group)&&[name,b.model,b.group].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
- const tabs=[['all','Devices',Monitor],['watch','Playing',Radio],['current','Guide + playlist',CheckCircle2],['attention','Needs review',TriangleAlert]] as const
+ const tabs=[['all','TVs',Monitor],['watch','Playing now',Radio],['current','Up to date',CheckCircle2],['attention','Needs attention',TriangleAlert]] as const
+ const attention=rows.filter(r=>r.issue).length,syncing=rows.filter(r=>r.waiting).length,noMesh=rows.length>0&&!rows.some(r=>r.m)
  const matches=(r:typeof rows[number],key:string)=>key==='all'||(key==='watch'?r.m?.Watching&&!r.m.Shared:key==='current'?r.current:!!r.issue)
  const sharedBusy=rows.some(r=>r.m?.Shared&&r.m.Watching)
  const origin=meshOrigin(state.chanmesh?.url)
@@ -1075,13 +1089,13 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  const allVisible=visible.length>0&&visible.every(r=>ids.includes(r.b.id))
  const queued=jobs.filter(j=>['review','queued','running'].includes(j.Status))
  return <div className="overview">
- <header className="ovhead"><div><h1>Fleet overview</h1><p className="ovtime"><Clock3 size={14}/>{at?'Status checked '+new Date(at).toLocaleTimeString():'Reading fleet status'} · every 30s</p></div>
+ <header className="ovhead"><div><h1>Household overview</h1><p className="ovtime"><Clock3 size={14}/>{at?'Updated '+new Date(at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' · refreshes every 30 seconds':'Reading TV status'}</p></div>
  <div className="buttonrow"><button disabled={pending} onClick={()=>{reload();load()}}><RefreshCw size={16}/>Refresh</button>
  <button className="primary" onClick={()=>open('plans',ids)}><CalendarClock size={16}/>Plan rollout{ids.length?' ('+ids.length+')':''}</button></div></header>
  {(error||scanError)&&<div className="warning" role="status">{error} {scanError} {error.includes('ChanMesh')&&<button onClick={()=>open('integrations',[])}>Check integration</button>}</div>}
- <section className="ovnumbers">{tabs.map(([key,label,Icon])=><button key={key} aria-pressed={focus===key} onClick={()=>setFocus(focus===key?'all':key)}>
- <span><Icon size={17}/>{label}</span><b>{(key==='watch'||key==='current')&&rows.length&&!rows.some(r=>r.m)?'N/A':rows.filter(r=>matches(r,key)).length}</b>
- <small>{key==='all'?groups.length+' room groups':key==='watch'?'Individual logins':key==='current'?'Both requested':'Setup or sync'}</small></button>)}</section>
+ <section className="ovnumbers">{tabs.map(([key,label,Icon])=><button key={key} className={key==='attention'&&!attention?'calm':undefined} aria-pressed={focus===key} title={key==='all'?'Show every TV':'Show only these TVs'} onClick={()=>setFocus(focus===key?'all':key)}>
+ <span><Icon size={17}/>{label}</span><b>{(key==='watch'||key==='current')&&noMesh?'–':rows.filter(r=>matches(r,key)).length}</b>
+ <small>{key==='all'?groups.length+(groups.length===1?' room group':' room groups'):(key==='watch'||key==='current')&&noMesh?'ChanMesh not reachable':key==='watch'?'Watching right now':key==='current'?(syncing?syncing+' waiting to sync':'Playlist and guide received'):attention?'Select to see which':'Nothing to fix'}</small></button>)}</section>
  {sharedBusy&&<div className="ovinfo">A shared login is playing. Its TVs are excluded from the Playing count because ChanMesh cannot identify the room.</div>}
  <nav className="suite-actions" aria-label="Connected tools">
  {origin&&<><a href={origin+'/#devices'} referrerPolicy="no-referrer"><Monitor size={15}/>Users &amp; devices</a><a href={origin+'/studio.html'} referrerPolicy="no-referrer"><Boxes size={15}/>Guide Studio</a></>}
@@ -1094,20 +1108,20 @@ function Overview({state,details,open,refreshFleet,reload}:{state:AppState;detai
  <button title="Status sources" aria-label="Status sources" aria-expanded={evidence} onClick={()=>show(!evidence)}><Info size={16}/></button></div>
  {evidence&&<div className="ovinfo">{Object.values(mesh).some(m=>m.Scoped)?'Read-only room logins':'ChanMesh account activity'} · Playlist and guide requests. A request confirms delivery, not on-screen rendering. Check TVs reads device details separately. Shared logins cannot identify a specific viewer. Last attempt: {fmtTime(at)}.</div>}
  {ids.length>0&&<div className="ovselection"><b>{ids.length} selected</b><span>{ids.length-visible.filter(r=>ids.includes(r.b.id)).length} outside view</span><button onClick={()=>pick([])}>Clear</button><button onClick={()=>open('deploy',ids)}>Review deployment</button></div>}
- <div className="ovrow ovlabels"><input type="checkbox" aria-label="Select visible rooms" checked={allVisible} disabled={!visible.length} onChange={()=>pick(allVisible?ids.filter(id=>!visible.some(r=>r.b.id===id)):Array.from(new Set([...ids,...visible.map(r=>r.b.id)])))}/><span>Room / device</span><span>TV connection</span><span>Playback</span><span>Guide edition</span><span>Review</span><span/></div>
+ <div className="ovrow ovlabels"><input type="checkbox" aria-label="Select visible rooms" checked={allVisible} disabled={!visible.length} onChange={()=>pick(allVisible?ids.filter(id=>!visible.some(r=>r.b.id===id)):Array.from(new Set([...ids,...visible.map(r=>r.b.id)])))}/><span>Room</span><span>Connection</span><span>Playback</span><span>Guide and playlist</span><span>Status</span><span/></div>
  {!visible.length&&<div className="ovinfo">{state.boxes.length?'No rooms match these filters.':<button onClick={()=>open('fleet',[])}>Add your first TV</button>}</div>}
- {visible.map(({b,d,m,p,g,current,issue,name})=><article key={b.id}>
+ {visible.map(({b,d,m,p,g,current,issue,waiting,name})=><article key={b.id}>
  <div className="ovrow"><input type="checkbox" aria-label={'Select '+name} checked={ids.includes(b.id)} onChange={()=>pick(toggleId(ids,b.id))}/>
  <button className="ovroom" aria-expanded={expanded===b.id} onClick={()=>expand(expanded===b.id?'':b.id)}><Monitor size={19}/><span>{name}<small>{b.group||'Ungrouped'} · {b.model||'Model unknown'}</small></span></button>
  <span><i className={'ovdot '+(d?d.online?'good':'bad':'')}/>{d?d.online?(old(d.checkedAt)?'Last seen online':'Online'):(old(d.checkedAt)?'Was offline':'Offline'):'Not checked'}<small>{age(d?.checkedAt||0)}</small>{d?.online&&<small>{d.playerBuild?'TumbleTV '+d.playerBuild:'Build unknown'}</small>}</span>
  <span className={m?.Watching?'ovplay':''}>{!m?'Unknown':m.Shared?'Shared':m.Watching?'Playing':'Idle'}<small>{m?.Clock&&!m.Shared?'Adjusted guide':m?.Activity||(m?.Shared?(m.Watching?'Account busy':'Account idle'):'ChanMesh')}</small></span>
- <span>{m?m.Version?'Edition '+m.Version:'Standard':'Not linked'}<small>{current?'Both requested':m?.Shared?'Shared activity':'Unconfirmed'}</small></span>
- <span className={issue?'ovwarn':m?.Shared?'':'ovplay'}>{issue||(m?.Shared?'Shared login':'No flags')}</span>
+ <span>{m?m.Version?'Edition '+m.Version:'Standard':meshDown?'Unknown':'Not linked'}<small>{current?'Playlist and guide received':m?.Shared?'Shared activity':m?'TV has not fetched it yet':'Not confirmed yet'}</small></span>
+ <span className={issue?'ovwarn':waiting||m?.Shared||!m?'ovmuted':'ovplay'} title={issue==='Low storage'&&d?.freeMiB!=null?d.freeMiB+' MiB free':waiting?'Normal after a guide change. The TV picks it up the next time it refreshes.':undefined}>{issue||(waiting?'Waiting to sync':m?.Shared?'Shared login':!m?'Playback unknown':'All good')}</span>
  <button className="ghost" aria-label={'Details for '+name} onClick={()=>expand(expanded===b.id?'':b.id)}><ChevronRight size={16} style={{transform:expanded===b.id?'rotate(90deg)':''}}/></button></div>
  {expanded===b.id&&<div className="ovdetail"><div>Playlist requested<small>{p?fmtTime(Date.parse(p.At)):'No receipt'}</small></div><div>Guide requested<small>{g?fmtTime(Date.parse(g.At)):'No receipt'}</small></div><div>System<small>{[b.android&&'Android '+b.android,d?.wifiSignal,d?.storage,d?.foreground].filter(Boolean).join(' · ')||'Check TVs for details'}</small></div>
  <div className="buttonrow"><button onClick={()=>open('fleet',[b.id])}><SlidersHorizontal size={15}/>TV controls</button><button onClick={()=>open('plans',[b.id])}>Plan update</button></div></div>}</article>)}
  </section>
- <section className="ovjobs"><div><h2>Maintenance queue</h2><p>{queued.length?queued.length+' open plans':'No pending plans reported'}</p></div><button onClick={()=>open('plans',ids)}>Fleet plans <ChevronRight size={15}/></button></section>
+ <section className="ovjobs"><div><h2>Scheduled updates</h2><p>{queued.length?queued.length+(queued.length===1?' plan waiting':' plans waiting'):'Nothing scheduled'}</p></div><button onClick={()=>open('plans',ids)}>Fleet plans <ChevronRight size={15}/></button></section>
  {queued.map(j=><div className="ovinfo" key={j.ID}>{j.Title||j.Mode} · {j.Status} · {j.Targets.filter(t=>t.State==='done').length}/{j.Targets.length} finished · {fmtTime(Date.parse(j.Start))}</div>)}
  </div>
 }
