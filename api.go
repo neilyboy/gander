@@ -275,8 +275,15 @@ func registerAPI(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/boxes/details", func(w http.ResponseWriter, r *http.Request) {
 		targets := boxTargets()
-		writeJSON(w, map[string]any{"boxes": fleetDetails(targets)})
+		if r.URL.Query().Get("cached") == "1" {
+			writeJSON(w, map[string]any{"boxes": lastFleetDetails(targets), "cached": true})
+			return
+		}
+		rows := fleetDetails(targets)
+		rememberFleetDetails(rows)
+		writeJSON(w, map[string]any{"boxes": rows})
 	})
+	mux.HandleFunc("GET /api/workspace", workspaceLinks)
 
 	mux.HandleFunc("GET /api/boxes/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		box := r.URL.Query().Get("box")

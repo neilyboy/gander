@@ -268,3 +268,10 @@ input,select,textarea,.logcard pre{background:var(--bg);color:var(--text);min-wi
 .suite-actions a{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px}
 .suite-actions a:hover,.suite-actions a:focus-visible{border-color:var(--accent);color:var(--accent)}
 .suite-actions svg{color:var(--accent)}
+.opsempty{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.opsempty>svg{color:var(--accent);flex:none}
+.opsempty div{flex:1;min-width:240px}
+.opsempty h2{margin:0 0 4px;font-size:1rem}
+.opsempty p{margin:0;color:var(--muted);max-width:68ch}
+.opsempty a{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid var(--line2);border-radius:10px;color:var(--text);text-decoration:none;font-size:.9rem}
+.opsempty a:hover,.opsempty a:focus-visible{border-color:var(--accent)}
