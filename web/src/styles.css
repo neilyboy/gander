@@ -275,3 +275,16 @@ input,select,textarea,.logcard pre{background:var(--bg);color:var(--text);min-wi
 .opsempty p{margin:0;color:var(--muted);max-width:68ch}
 .opsempty a{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid var(--line2);border-radius:10px;color:var(--text);text-decoration:none;font-size:.9rem}
 .opsempty a:hover,.opsempty a:focus-visible{border-color:var(--accent)}
+
+/* Grouped navigation and calmer overview status */
+.sidebar nav{gap:14px}
+.navgroup{display:grid;gap:3px}
+.navlabel{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);opacity:.75;padding:0 13px 3px}
+.sidebar .navitem{padding:9px 13px}
+.ovmuted{color:var(--muted)}
+.ovnumbers button.calm svg{color:var(--accent)}
+.ovnumbers button{transition:border-color .15s,transform .15s}
+.ovnumbers button:hover{transform:translateY(-1px)}
+@media(max-width:1050px){.sidebar nav{gap:6px}.navgroup{display:flex;gap:4px}.navlabel{display:none}}
+@media(prefers-reduced-motion:reduce){.ovnumbers button{transition:none}.ovnumbers button:hover{transform:none}}
+.pill.low{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
